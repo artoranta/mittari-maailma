@@ -1,15 +1,83 @@
 <template>
-  <UCard v-if="isLoggedIn" class="billing-card">
+  <UCard
+    v-if="isLoggedIn || isPublicPage"
+    class="billing-card"
+  >
     <div class="billing-header">
       <div>
         <h1>{{ $t('_billing.title') }}</h1>
         <p>{{ months.length }} {{ $t('_billing.month').toLowerCase() }}</p>
       </div>
+      <div class="header-actions no-print">
+        <UButton
+          v-if="!isPublicPage"
+          icon="i-heroicons-arrow-up-tray"
+          :label="$t('_billing.publicCsvPage')"
+          variant="soft"
+          to="/billing?public=1"
+        />
+        <UButton
+          v-if="!isPublicPage"
+          icon="i-heroicons-plus"
+          :label="$t('_billing.addMonth')"
+          variant="soft"
+          class="no-print"
+          :disabled="!canAddMonth"
+          @click="addMonth"
+        />
+      </div>
+    </div>
+
+    <section
+      v-if="isPublicPage"
+      class="csv-upload no-print"
+    >
+      <h2>{{ $t('_billing.csvUploadTitle') }}</h2>
+      <p>{{ $t('_billing.csvUploadHelp') }}</p>
+      <input
+        id="billing-csv"
+        type="file"
+        accept=".csv,text/csv"
+        :disabled="isImporting || isCalculating"
+        @change="handleCsvUpload"
+      >
+      <p
+        v-if="csvStatus"
+        role="status"
+      >
+        {{ csvStatus }}
+      </p>
+      <p
+        v-if="csvError"
+        class="csv-error"
+        role="alert"
+      >
+        {{ csvError }}
+      </p>
+      <div
+        v-if="csvData"
+        class="csv-summary"
+      >
+        <strong>{{ csvData.filename }}</strong>
+        <span>{{ $t('_billing.csvPriceRows', { count: csvData.prices.length }) }}</span>
+        <span>{{ $t('_billing.csvMeterRows', { count: csvData.meterRows }) }}</span>
+        <span>{{ $t('_billing.csvRange', {
+          start: formatDate(new Date(csvData.start)),
+          end: formatDate(new Date(csvData.end)),
+        }) }}</span>
+        <span>{{ $t('_billing.csvMeterRange', {
+          start: formatDate(new Date(csvData.meterStart)),
+          end: formatDate(new Date(csvData.meterEnd)),
+        }) }}</span>
+      </div>
+    </section>
+
+    <div v-if="isPublicPage" class="month-actions no-print">
       <UButton
         icon="i-heroicons-plus"
         :label="$t('_billing.addMonth')"
         variant="soft"
-        class="no-print"
+        :disabled="!canAddMonth"
         @click="addMonth"
       />
     </div>
@@ -46,6 +114,75 @@
         />
       </div>
     </div>
+
+    <section
+      v-if="isPublicPage && monthsNeedingOpeningReadings.length"
+      class="starting-readings no-print"
+    >
+      <h2>{{ $t('_billing.openingReadingsTitle') }}</h2>
+      <p>{{ $t('_billing.openingReadingsHelp') }}</p>
+      <div
+        v-for="month in monthsNeedingOpeningReadings"
+        :key="`opening-${month.id}`"
+        class="opening-month"
+      >
+        <h3>{{ month.month }}</h3>
+        <div class="opening-meter-grid">
+          <div
+            v-for="meter in meterOptions"
+            :key="meter.id"
+            class="opening-meter-field"
+          >
+            <label :for="`opening-${month.id}-${meter.id}`">
+              {{ $t('_billing.counterLabel', { number: meter.counter, meter: meterLabel(meter.id) }) }}
+            </label>
+            <input
+              :id="`opening-${month.id}-${meter.id}`"
+              v-model="month.openingCounters[meter.id].value"
+              type="number"
+              min="0"
+              step="any"
+              :aria-label="$t('_billing.openingReadingLabel', {
+                number: meter.counter,
+                meter: meterLabel(meter.id),
+              })"
+            >
+            <label class="reading-type">
+              <input
+                v-model="month.openingCounters[meter.id].isTrueReading"
+                type="checkbox"
+              >
+              {{ $t('_billing.trueMeterReading') }}
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <details
+      v-if="isPublicPage && csvData"
+      class="meter-config no-print"
+    >
+      <summary>{{ $t('_billing.meterConfigTitle') }}</summary>
+      <p>{{ $t('_billing.meterConfigHelp') }}</p>
+      <div class="offset-grid">
+        <label
+          v-for="meter in meterOptions"
+          :key="meter.id"
+        >
+          <span>{{ $t('_billing.counterLabel', { number: meter.counter, meter: meterLabel(meter.id) }) }}</span>
+          <input
+            v-model.number="meterOffsets[meter.id]"
+            type="number"
+            step="0.01"
+            :aria-label="$t('_billing.meterOffsetLabel', {
+              number: meter.counter,
+              meter: meterLabel(meter.id),
+            })"
+          >
+        </label>
+      </div>
+    </details>
 
     <section class="charge-section">
       <h2>{{ $t('_billing.sales') }}</h2>
@@ -136,6 +273,10 @@
         <div class="common-summary">
           <span>{{ $t('_billing.realEstateConsumption') }}</span>
           <strong>{{ formatNumber(month.commonConsumption) }} kWh</strong>
+          <small>{{ $t('_billing.realEstateConsumptionBreakdown', {
+            measured: formatNumber(month.meters.reduce((total, meter) => total + meter.consumption, 0)),
+            common: formatNumber(month.commonConsumption),
+          }) }}</small>
           <small>{{ $t('_billing.splitEqually') }}</small>
         </div>
       </section>
@@ -157,7 +298,7 @@
           icon="i-heroicons-calculator"
           :label="isCalculating ? $t('_billing.calculating') : $t('_billing.calculate')"
           :loading="isCalculating"
-          :disabled="isCalculating"
+          :disabled="isCalculating || (isPublicPage && (!csvData || isImporting))"
           @click="calculate"
         />
       </div>
@@ -185,7 +326,36 @@ import { fetchMeasurements } from '~/stores/measurements'
 
 const quarterHour = 15 * 60 * 1000
 const meterIds = ['resident-1a', 'resident-1b', 'resident-2a', 'resident-2b', 'resident-3a', 'resident-3b']
-
+const counterByMeter = {
+  'resident-1a': 1,
+  'resident-1b': 4,
+  'resident-2a': 2,
+  'resident-2b': 5,
+  'resident-3a': 3,
+  'resident-3b': 6,
+}
+const meterByCounter = Object.entries(counterByMeter).reduce((meters, [id, counter]) => {
+  meters[counter] = id
+  return meters
+}, {})
+const requiredCsvColumns = [
+  '_time',
+  '_value',
+  '_field',
+  '_measurement',
+]
+const defaultMeterOffsets = {
+  'resident-1a': 2175.11,
+  'resident-1b': 8415.50,
+  'resident-2a': 429.85,
+  'resident-2b': 10921.21,
+  'resident-3a': 2160.60,
+  'resident-3b': 3613.36,
+}
+const createOpeningCounters = () => meterIds.reduce((counters, id) => {
+  counters[id] = { value: '', isTrueReading: true }
+  return counters
+}, {})
 const localMonthValue = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
 
 const monthBounds = (month) => {
@@ -196,6 +366,7 @@ const monthBounds = (month) => {
 }
 
 const createMonth = (month = localMonthValue(new Date())) => ({
+  id: month,
   month,
   ...monthBounds(month),
   sales: { consumption: 0, unitPrice: 0, cost: 0, monthlyFee: 5.99 },
@@ -205,6 +376,7 @@ const createMonth = (month = localMonthValue(new Date())) => ({
   residents: [],
   commonConsumption: 0,
   exportRows: [],
+  openingCounters: createOpeningCounters(),
 })
 
 const mockBillingMeasurements = (start, end) => {
@@ -269,7 +441,12 @@ export default {
     return {
       months: [createMonth()],
       isCalculating: false,
+      isImporting: false,
       linkCopied: false,
+      csvData: null,
+      csvStatus: '',
+      csvError: '',
+      meterOffsets: { ...defaultMeterOffsets },
     }
   },
   mounted() {
@@ -280,6 +457,38 @@ export default {
       isLoggedIn: (store) => store.isLoggedIn,
       mockData: (store) => store.mockData,
     }),
+    isPublicPage() {
+      return this.$route.path === '/billing' && this.$route.query.public === '1'
+    },
+    meterOptions() {
+      return meterIds
+        .map(id => ({
+          id,
+          counter: counterByMeter[id],
+        }))
+        .sort((first, second) => first.counter - second.counter)
+    },
+    monthsNeedingOpeningReadings() {
+      if (!this.csvData) return []
+      return this.months.filter(month => !this.csvData.meterMonths.includes(month.month))
+    },
+    nextMonthToAdd() {
+      if (!this.isPublicPage || !this.csvData) return null
+      const firstMeterMonth = new Date(this.csvData.meterStart)
+      firstMeterMonth.setDate(1)
+      firstMeterMonth.setMonth(firstMeterMonth.getMonth() - 1)
+      const monthWithoutMeterData = localMonthValue(firstMeterMonth)
+      if (!this.months.some(month => month.month === monthWithoutMeterData)) {
+        return monthWithoutMeterData
+      }
+      return [...new Set(this.csvData.prices.map(price => localMonthValue(new Date(price.start))))]
+        .sort()
+        .find(month => !this.months.some(item => item.month === month)) || null
+    },
+    canAddMonth() {
+      if (!this.isPublicPage || !this.csvData) return true
+      return Boolean(this.nextMonthToAdd)
+    },
     grandTotal() {
       return this.totalFor('sales') + this.totalFor('transfer') + this.totalFor('tax')
     },
@@ -291,7 +500,211 @@ export default {
     },
   },
   methods: {
+    parseCsvLine(line) {
+      const fields = []
+      let field = ''
+      let quoted = false
+      for (let index = 0; index < line.length; index += 1) {
+        const character = line[index]
+        if (character === '"') {
+          if (quoted && line[index + 1] === '"') {
+            field += '"'
+            index += 1
+          } else {
+            quoted = !quoted
+          }
+        } else if (character === ',' && !quoted) {
+          fields.push(field)
+          field = ''
+        } else {
+          field += character
+        }
+      }
+      fields.push(field)
+      return fields
+    },
+    async handleCsvUpload(event) {
+      const [file] = event.target.files || []
+      if (!file) return
+
+      this.csvError = ''
+      this.csvStatus = this.$t('_billing.csvImporting')
+      this.isImporting = true
+      try {
+        const reader = file.stream().getReader()
+        const decoder = new TextDecoder()
+        const pricesByTimestamp = new Map()
+        const readingsByMeter = meterIds.reduce((readings, id) => {
+          readings[id] = new Map()
+          return readings
+        }, {})
+        const meterMonths = new Set()
+        let headerIndexes = null
+        let buffer = ''
+        let meterRows = 0
+        let start = Infinity
+        let end = -Infinity
+        let firstMeterTimestamp = Infinity
+        let lastMeterTimestamp = -Infinity
+
+        const processLine = (line) => {
+          if (!line) return
+          const columns = this.parseCsvLine(line)
+          if (!headerIndexes) {
+            if (columns[0]?.startsWith('\uFEFF')) columns[0] = columns[0].slice(1)
+            headerIndexes = columns.reduce((indexes, column, index) => {
+              indexes[column] = index
+              return indexes
+            }, {})
+            if (!requiredCsvColumns.every(name => headerIndexes[name] !== undefined)) {
+              throw new Error(this.$t('_billing.csvMissingColumns'))
+            }
+            return
+          }
+
+          const timestamp = Date.parse(columns[headerIndexes._time])
+          if (!Number.isFinite(timestamp)) return
+          const rawValue = columns[headerIndexes._value]
+          if (!rawValue?.trim()) return
+          const value = Number(rawValue)
+          const field = columns[headerIndexes._field]
+          const measurement = columns[headerIndexes._measurement]
+
+          if (measurement === 'electricity_price' && field === 'price' && Number.isFinite(value)) {
+            const priceTimestamp = Math.floor(timestamp / quarterHour) * quarterHour
+            pricesByTimestamp.set(priceTimestamp, value)
+            start = Math.min(start, timestamp)
+            end = Math.max(end, timestamp)
+            return
+          }
+
+          const counterMatch = typeof measurement === 'string'
+            ? measurement.match(/WB_Input([1-6])_Counter\.value_0$/)
+            : null
+          if (counterMatch && field === 'value' && Number.isFinite(value)) {
+            const meterId = meterByCounter[counterMatch[1]]
+            const readings = readingsByMeter[meterId]
+            readings.set(timestamp, value / 1000)
+            meterRows += 1
+            meterMonths.add(localMonthValue(new Date(timestamp)))
+            firstMeterTimestamp = Math.min(firstMeterTimestamp, timestamp)
+            lastMeterTimestamp = Math.max(lastMeterTimestamp, timestamp)
+            start = Math.min(start, timestamp)
+            end = Math.max(end, timestamp)
+          }
+        }
+
+        let done = false
+        while (!done) {
+          const chunk = await reader.read()
+          done = chunk.done
+          buffer += decoder.decode(chunk.value, { stream: !done })
+          let lineStart = 0
+          let newline = buffer.indexOf('\n', lineStart)
+          while (newline !== -1) {
+            processLine(buffer.slice(lineStart, newline).replace(/\r$/, ''))
+            lineStart = newline + 1
+            newline = buffer.indexOf('\n', lineStart)
+          }
+          buffer = buffer.slice(lineStart)
+        }
+        if (buffer) processLine(buffer.replace(/\r$/, ''))
+
+        if (!headerIndexes) throw new Error(this.$t('_billing.csvMissingColumns'))
+        if (!pricesByTimestamp.size) throw new Error(this.$t('_billing.csvNoPrices'))
+        if (!meterRows) throw new Error(this.$t('_billing.csvNoMeters'))
+
+        const sortedPrices = [...pricesByTimestamp.entries()]
+          .sort(([timestampA], [timestampB]) => timestampA - timestampB)
+          .map(([timestamp, priceCents]) => ({
+            start: new Date(timestamp).toISOString(),
+            priceCents,
+          }))
+        const sortedReadings = Object.fromEntries(Object.entries(readingsByMeter).map(([id, rows]) => [
+          id,
+          [...rows.entries()]
+            .sort(([timestampA], [timestampB]) => timestampA - timestampB)
+            .map(([timestamp, total]) => ({
+              timestamp,
+              total_kwh: total,
+            })),
+        ]))
+        const firstMonth = new Date(firstMeterTimestamp)
+        const lastMonth = new Date(lastMeterTimestamp)
+        const months = []
+        const monthCursor = new Date(firstMonth.getFullYear(), firstMonth.getMonth(), 1)
+        const lastMonthStart = new Date(lastMonth.getFullYear(), lastMonth.getMonth(), 1)
+        while (monthCursor <= lastMonthStart) {
+          months.push(createMonth(localMonthValue(monthCursor)))
+          monthCursor.setMonth(monthCursor.getMonth() + 1)
+        }
+
+        this.csvData = {
+          filename: file.name,
+          prices: sortedPrices,
+          readingsByMeter: sortedReadings,
+          meterMonths: [...meterMonths],
+          meterRows,
+          start,
+          end,
+          meterStart: firstMeterTimestamp,
+          meterEnd: lastMeterTimestamp,
+        }
+        this.months = months
+        this.csvStatus = this.$t('_billing.csvLoaded')
+      } catch (error) {
+        this.csvError = error instanceof Error ? error.message : String(error)
+        this.csvStatus = ''
+      } finally {
+        this.isImporting = false
+      }
+    },
+    csvMeasurementsForMonth(month) {
+      const measurements = []
+      const start = month.start.getTime()
+      const end = month.end.getTime()
+      for (const id of meterIds) {
+        const readings = this.csvData.readingsByMeter[id]
+        const openingReading = month.openingCounters[id]
+        const manualValue = openingReading.value === '' || openingReading.value === null
+          ? null
+          : openingReading.isTrueReading
+            ? Number(openingReading.value)
+            : Number(openingReading.value) / 1000 + Number(this.meterOffsets[id])
+        let startingValue = manualValue
+        if (manualValue !== null) {
+          startingValue = manualValue
+        } else {
+          const previous = readings.filter(reading => reading.timestamp <= start).at(-1)
+          if (previous) startingValue = previous.total_kwh + Number(this.meterOffsets[id])
+        }
+
+        let readingIndex = 0
+        while (readingIndex < readings.length && readings[readingIndex].timestamp <= start) readingIndex += 1
+        for (let timestamp = start; timestamp <= end; timestamp += quarterHour) {
+          while (readingIndex < readings.length && readings[readingIndex].timestamp <= timestamp) {
+            startingValue = readings[readingIndex].total_kwh + Number(this.meterOffsets[id])
+            readingIndex += 1
+          }
+          if (startingValue === null) continue
+          measurements.push({
+            id,
+            timestamp: new Date(timestamp).toISOString(),
+            total_kwh: startingValue,
+          })
+        }
+      }
+      return measurements
+    },
     addMonth() {
+      if (this.isPublicPage && this.csvData) {
+        if (this.nextMonthToAdd) {
+          this.months.push(createMonth(this.nextMonthToAdd))
+          this.months.sort((a, b) => a.month.localeCompare(b.month))
+          return
+        }
+        return
+      }
       const last = this.months[this.months.length - 1]
       const next = new Date(last ? last.start : new Date())
       next.setMonth(next.getMonth() + 1)
@@ -352,7 +765,12 @@ export default {
       window.setTimeout(() => { this.linkCopied = false }, 2000)
     },
     updateMonthDates(month) {
-      Object.assign(month, monthBounds(month.month), { meters: [], residents: [], exportRows: [] })
+      Object.assign(month, monthBounds(month.month), {
+        meters: [],
+        residents: [],
+        exportRows: [],
+        openingCounters: createOpeningCounters(),
+      })
     },
     salesCost(month) {
       return Number(month.sales.cost || 0) + Number(month.sales.monthlyFee || 0)
@@ -423,15 +841,54 @@ export default {
     },
     async calculate() {
       if (!this.months.length) return
+      if (this.isPublicPage) {
+        this.csvError = ''
+        if (!this.csvData) {
+          this.csvError = this.$t('_billing.csvNoData')
+          return
+        }
+        const hasInvalidOpeningReading = this.months.some(month => meterIds.some((id) => {
+          const value = month.openingCounters[id].value
+          return value !== '' && value !== null && (!Number.isFinite(Number(value)) || Number(value) < 0)
+        }))
+        const hasInvalidOffset = meterIds.some(id => (
+          this.meterOffsets[id] === '' || !Number.isFinite(Number(this.meterOffsets[id]))
+        ))
+        if (hasInvalidOpeningReading) {
+          this.csvError = this.$t('_billing.invalidOpeningReading')
+          return
+        }
+        if (hasInvalidOffset) {
+          this.csvError = this.$t('_billing.invalidMeterOffset')
+          return
+        }
+        const missingDataMonth = this.months.some((month) => {
+          const start = month.start.getTime()
+          const end = month.end.getTime()
+          const hasPrices = this.csvData.prices.some((price) => {
+            const timestamp = new Date(price.start).getTime()
+            return timestamp >= start && timestamp < end
+          })
+          return !hasPrices
+        })
+        if (missingDataMonth) {
+          this.csvError = this.$t('_billing.csvMonthNoData')
+          return
+        }
+      }
       this.isCalculating = true
       try {
-        const prices = useElectricityPrices()
+        const prices = this.isPublicPage ? null : useElectricityPrices()
         for (const month of this.months) {
-          const measurements = this.mockData === '1'
-            ? mockBillingMeasurements(month.start, month.end)
-            : await fetchMeasurements(month.start, month.end, 'electricity')
+          const measurements = this.isPublicPage
+            ? this.csvMeasurementsForMonth(month)
+            : this.mockData === '1'
+              ? mockBillingMeasurements(month.start, month.end)
+              : await fetchMeasurements(month.start, month.end, 'electricity')
           await new Promise(resolve => setTimeout(resolve, 0))
-          const spotPrices = await prices.load(month.start, month.end)
+          const spotPrices = this.isPublicPage
+            ? this.csvData.prices
+            : await prices.load(month.start, month.end)
           const priceByTimestamp = new Map(spotPrices.map(price => [new Date(price.start).getTime(), Number(price.priceCents)]))
           const meterTotals = {}
           const readingsByMeter = Object.fromEntries(meterIds.map(id => [id, new Map()]))
@@ -470,11 +927,14 @@ export default {
               }]
             })),
           }))
-          const meterResults = Object.entries(meterTotals).map(([id, meter]) => ({
-            id,
-            consumption: meter.consumption,
-            averagePrice: meter.consumption ? meter.costCents / meter.consumption : 0,
-          }))
+          const meterResults = meterIds.map((id) => {
+            const meter = meterTotals[id] || { consumption: 0, costCents: 0 }
+            return {
+              id,
+              consumption: meter.consumption,
+              averagePrice: meter.consumption ? meter.costCents / meter.consumption : 0,
+            }
+          })
           const totalConsumption = meterResults.reduce((sum, meter) => sum + meter.consumption, 0)
           if (!month.sales.consumption) {
             month.sales.consumption = totalConsumption
@@ -518,12 +978,36 @@ export default {
 <style scoped>
 .billing-card { width: min(100%, 1100px); max-height: 100%; overflow: auto; }
 .billing-header, .month-heading, .billing-footer { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.header-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: .5rem; }
 .billing-header { margin-bottom: 1.5rem; }
 h1, h2, p { margin: 0; }
 h1 { font-size: 1.35rem; }
 .billing-header p { color: #6b7280; font-size: .85rem; }
+.csv-upload { display: grid; gap: .65rem; margin-bottom: 1rem; padding: 1rem; background: #f8fafc; border: 1px solid #e5e7eb; border-radius: .5rem; }
+.csv-upload h2 { font-size: 1rem; }
+.csv-upload p, .csv-summary { color: #4b5563; font-size: .85rem; }
+.csv-summary { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.csv-error { color: #b91c1c !important; }
+.month-actions { margin-bottom: .5rem; }
+.month-actions :deep(button), .month-picker input { width: 10rem; }
 .month-controls { border-bottom: 1px solid #e5e7eb; margin-bottom: 1rem; padding-bottom: 0.6rem; }
 .month-heading { align-items: center; margin-bottom: 0; padding: .25rem 0; }
+.starting-readings { margin-bottom: 1rem; padding: 1rem; background: #f8fafc; border: 1px solid #e5e7eb; border-radius: .5rem; }
+.starting-readings h2 { font-size: 1rem; }
+.starting-readings > p { margin: .35rem 0 .75rem; color: #6b7280; font-size: .82rem; }
+.opening-month + .opening-month { border-top: 1px solid #e5e7eb; margin-top: .75rem; padding-top: .75rem; }
+.opening-month h3 { margin-bottom: .5rem; font-size: .9rem; }
+.opening-meter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
+.opening-meter-field { display: flex; flex-direction: column; gap: .35rem; min-width: 0; color: #374151; font-size: .8rem; }
+.opening-meter-field > input { width: 100%; }
+.opening-meter-field label.reading-type { display: flex; flex-direction: row; align-items: center; gap: .4rem; color: #4b5563; }
+.opening-meter-field input[type="checkbox"] { width: auto; }
+.meter-config { margin-bottom: 1rem; padding: .8rem 1rem; background: #f8fafc; border: 1px solid #e5e7eb; border-radius: .5rem; }
+.meter-config summary { cursor: pointer; font-size: .9rem; font-weight: 600; }
+.meter-config p { margin: .5rem 0 .75rem; color: #6b7280; font-size: .8rem; }
+.offset-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
+.offset-grid label { color: #374151; }
+.offset-grid input { width: 100%; }
 .month-picker, label { display: flex; flex-direction: column; gap: .35rem; font-size: .8rem; color: #6b7280; }
 input { border: 1px solid #d1d5db; border-radius: .375rem; padding: .45rem .55rem; color: #111827; background: white; min-width: 0; }
 input:read-only { background: #f3f4f6; color: #6b7280; cursor: default; }
@@ -573,6 +1057,8 @@ input.user-input { border-color: #22a06b; box-shadow: 0 0 0 1px rgb(34 160 107 /
   .calculate-action > *, .export-actions > * { flex: 1; }
   .resident-cards { grid-template-columns: 1fr; }
   .resident-bill-summary { grid-template-columns: 1fr; }
+  .opening-meter-grid { grid-template-columns: 1fr; }
+  .offset-grid { grid-template-columns: 1fr; }
 }
 @media print {
   @page { size: A4; margin: 12mm; }

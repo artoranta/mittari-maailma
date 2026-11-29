@@ -81,6 +81,9 @@ export default {
       const route = useRoute()
       return route.path.replace('/', '')
     },
+    isPublicBilling() {
+      return this.$route.path === '/billing' && this.$route.query.public === '1'
+    },
   },
   watch: {
     user() {
@@ -98,6 +101,8 @@ export default {
   mounted() {
   },
   async created () {
+    if (this.isPublicBilling) return
+
     const main = useMain()
     await main.initAuth()
 

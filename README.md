@@ -11,6 +11,14 @@ Mittari maailma is a Nuxt 3-based web application for browsing water consumption
 - **Time-Range Queries**: Measurements include a plaintext timestamp field for efficient range-based queries.
 - **Lightweight Setup**: Designed for small-scale deployments, leveraging Raspberry Pi and ioBroker to collect data from Apator water consumption meters.
 
+## Public billing from CSV
+
+Open `/billing?public=1` to use the billing calculator without signing in. Upload the raw InfluxDB CSV export; no column renaming or preprocessing is needed. The file must contain `_time`, `_value`, `_field`, and `_measurement` columns. Electricity prices are read from rows where `_measurement` is `electricity_price` and `_field` is `price`. Counter readings are read from `_field=value` rows whose `_measurement` ends with `WB_InputN_Counter.value_0`.
+
+The public calculator converts counter values at 1,000 pulses per kWh, maps counters 1/4 to apartment A, 2/5 to B, and 3/6 to C, and ignores counters 7/8. Imported data stays in the browser and is not uploaded to the application or Firebase.
+
+Use **Add month** to include months covered by the CSV prices even when there are no individual meter readings for that month. Enter the monthly billed consumption in the sales table; unmetered consumption is split equally between the three apartments. Optional opening readings can be entered for each meter and month; they default to true meter readings in kWh, or can be switched to raw pulse-counter readings. The collapsed meter calibration section contains the default offsets, based on readings from 7 October 2026 at 18:05 Finnish time.
+
 ![Reports](assets/images/reports.png)
 
 ## Technical Details
@@ -85,4 +93,3 @@ Mittari maailma is a Nuxt 3-based web application for browsing water consumption
 - **Nuxt.js** for the modern web development framework.
 - **ioBroker** for amazing automation software.
 - **Wireless M-Bus Adapter** for handling message retrieval via the dongle.
-

@@ -82,7 +82,7 @@ export default {
       return route.path.replace('/', '')
     },
     isPublicBilling() {
-      return this.$route.path === '/billing' && this.$route.query.public === '1'
+      return this.$route.path.replace(/\/+$/, '') === '/billing' && this.$route.query.public === '1'
     },
   },
   watch: {

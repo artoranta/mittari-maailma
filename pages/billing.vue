@@ -95,6 +95,22 @@
           <span>{{ $t('_billing.start') }} {{ formatDate(month.start) }}</span>
           <span>{{ $t('_billing.end') }} {{ formatEndDate(month.end) }}</span>
         </div>
+        <label
+          v-if="isPublicPage"
+          class="price-margin"
+          :for="`price-margin-${month.id}`"
+        >
+          {{ $t('_billing.spotPriceMargin') }}
+          <span>
+            <input
+              :id="`price-margin-${month.id}`"
+              v-model.number="month.spotPriceMargin"
+              type="number"
+              min="0"
+              step="0.01"
+            >
+          </span>
+        </label>
         <UButton
           v-if="month.exportRows.length"
           icon="i-heroicons-arrow-down-tray"
@@ -165,21 +181,36 @@
     >
       <summary>{{ $t('_billing.meterConfigTitle') }}</summary>
       <p>{{ $t('_billing.meterConfigHelp') }}</p>
-      <div class="offset-grid">
+      <div class="calibration-grid">
         <label
           v-for="meter in meterOptions"
           :key="meter.id"
+          class="calibration-row"
         >
-          <span>{{ $t('_billing.counterLabel', { number: meter.counter, meter: meterLabel(meter.id) }) }}</span>
-          <input
-            v-model.number="meterOffsets[meter.id]"
-            type="number"
-            step="0.01"
-            :aria-label="$t('_billing.meterOffsetLabel', {
-              number: meter.counter,
-              meter: meterLabel(meter.id),
-            })"
-          >
+          <span class="calibration-meter">
+            {{ $t('_billing.counterLabel', { number: meter.counter, meter: meterLabel(meter.id) }) }}
+            <small>{{ $t('_billing.calibrationRealReading', { value: formatNumber(meterReferenceReadings[meter.id]) }) }}</small>
+          </span>
+          <span class="calibration-measured">
+            {{ $t('_billing.calibrationMeasuredReading') }}
+            <small v-if="calibrationMeasurements[meter.id]">
+              {{ formatNumber(calibrationMeasurements[meter.id].total_kwh) }} kWh · {{ formatDateTime(calibrationMeasurements[meter.id].timestamp) }}
+            </small>
+            <small v-else>{{ $t('_billing.calibrationNoMeasuredReading') }}</small>
+          </span>
+          <span class="calibration-offset">
+            {{ $t('_billing.calculatedOffset') }}
+            <input
+              v-model.number="meterOffsets[meter.id]"
+              type="number"
+              step="0.01"
+              :aria-label="$t('_billing.meterOffsetLabel', {
+                number: meter.counter,
+                meter: meterLabel(meter.id),
+              })"
+            >
+            kWh
+          </span>
         </label>
       </div>
     </details>
@@ -199,7 +230,7 @@
           <input v-model.number="month.sales.consumption" class="user-input" type="number" min="0" step="0.001">
           <input :value="formatNumber(unitPrice(month.sales, month), 5)" type="text" readonly>
           <input v-model.number="month.sales.monthlyFee" type="number" min="0" step="0.01">
-          <input v-model.number="month.sales.cost" class="user-input" type="number" min="0" step="0.01">
+          <input v-model.number="month.sales.cost" class="user-input" type="number" step="0.01">
         </div>
         <div class="section-total">{{ $t('_billing.salesTotal') }} <strong>{{ formatMoney(totalFor('sales')) }} €</strong></div>
       </div>
@@ -249,7 +280,17 @@
 
     <template v-for="month in months" :key="`meters-${month.id}`">
       <section v-if="month.meters.length" class="meter-breakdown">
-        <h2>{{ month.month }} · {{ $t('_billing.meterBreakdown') }}</h2>
+        <div class="meter-breakdown-heading">
+          <h2>{{ month.month }} · {{ $t('_billing.meterBreakdown') }}</h2>
+          <UButton
+            v-if="isPublicPage"
+            icon="i-heroicons-chart-bar"
+            :label="$t('_billing.showConsumptionChart')"
+            variant="soft"
+            class="no-print"
+            @click="openMeterChart(month)"
+          />
+        </div>
         <div class="resident-cards">
           <article v-for="resident in month.residents" :key="resident.number" class="resident-card">
             <div class="resident-card-header">
@@ -266,6 +307,7 @@
               <div><span>{{ $t('_billing.residentConsumption') }}</span><strong>{{ formatNumber(resident.meterConsumption) }} kWh</strong></div>
               <div><span>{{ $t('_billing.commonConsumption') }}</span><strong>{{ formatNumber(resident.commonConsumption) }} kWh</strong></div>
               <div><span>{{ $t('_billing.totalResidentConsumption') }}</span><strong>{{ formatNumber(resident.totalConsumption) }} kWh</strong></div>
+              <div><span>{{ $t('_billing.spotEnergyCostShare') }}</span><strong>{{ formatMoney(resident.spotEnergyCostShare) }} €</strong></div>
               <div><span>{{ $t('_billing.averagePrice') }}</span><strong>{{ formatNumber(resident.averagePrice, 3) }} c/kWh</strong></div>
             </div>
           </article>
@@ -278,9 +320,36 @@
             common: formatNumber(month.commonConsumption),
           }) }}</small>
           <small>{{ $t('_billing.splitEqually') }}</small>
+          <small>{{ $t('_billing.spotCostAllocationHelp') }}</small>
         </div>
       </section>
     </template>
+
+    <UModal v-model="isChartOpen">
+      <UCard class="chart-modal-card">
+        <template #header>
+          <div class="chart-modal-header">
+            <strong>{{ chartMonth?.month }} · {{ $t('_billing.consumptionChart') }}</strong>
+            <UButton
+              icon="i-heroicons-x-mark"
+              color="gray"
+              variant="ghost"
+              :aria-label="$t('_billing.closeChart')"
+              @click="isChartOpen = false"
+            />
+          </div>
+        </template>
+        <div v-if="chartMonth" class="consumption-chart-scroll">
+          <apexchart
+            type="line"
+            :height="420"
+            :width="chartWidth"
+            :options="chartOptions"
+            :series="chartSeries"
+          />
+        </div>
+      </UCard>
+    </UModal>
 
     <div v-if="residentBillTotals.length" class="resident-bill-summary">
       <div v-for="resident in residentBillTotals" :key="resident.number">
@@ -344,7 +413,7 @@ const requiredCsvColumns = [
   '_field',
   '_measurement',
 ]
-const defaultMeterOffsets = {
+const defaultMeterReferenceReadings = {
   'resident-1a': 2175.11,
   'resident-1b': 8415.50,
   'resident-2a': 429.85,
@@ -352,6 +421,8 @@ const defaultMeterOffsets = {
   'resident-3a': 2160.60,
   'resident-3b': 3613.36,
 }
+// 18:00 in Helsinki on this date is 15:00 UTC.
+const meterCalibrationTimestamp = Date.parse('2026-10-07T15:00:00.000Z')
 const createOpeningCounters = () => meterIds.reduce((counters, id) => {
   counters[id] = { value: '', isTrueReading: true }
   return counters
@@ -369,6 +440,7 @@ const createMonth = (month = localMonthValue(new Date())) => ({
   id: month,
   month,
   ...monthBounds(month),
+  spotPriceMargin: 0.59,
   sales: { consumption: 0, unitPrice: 0, cost: 0, monthlyFee: 5.99 },
   transfer: { consumption: 0, unitPrice: 5.26, cost: 0, monthlyFee: 51.68 },
   tax: { consumption: 0, unitPrice: 2.82752, cost: 0 },
@@ -446,7 +518,11 @@ export default {
       csvData: null,
       csvStatus: '',
       csvError: '',
-      meterOffsets: { ...defaultMeterOffsets },
+      meterOffsets: { ...defaultMeterReferenceReadings },
+      meterReferenceReadings: { ...defaultMeterReferenceReadings },
+      calibrationMeasurements: {},
+      isChartOpen: false,
+      chartMonthId: null,
     }
   },
   mounted() {
@@ -458,7 +534,7 @@ export default {
       mockData: (store) => store.mockData,
     }),
     isPublicPage() {
-      return this.$route.path === '/billing' && this.$route.query.public === '1'
+      return this.$route.path.replace(/\/+$/, '') === '/billing' && this.$route.query.public === '1'
     },
     meterOptions() {
       return meterIds
@@ -489,6 +565,97 @@ export default {
       if (!this.isPublicPage || !this.csvData) return true
       return Boolean(this.nextMonthToAdd)
     },
+    chartMonth() {
+      return this.months.find(month => month.id === this.chartMonthId) || null
+    },
+    chartSeries() {
+      if (!this.chartMonth) return []
+      const rows = this.chartMonth.exportRows
+      const meterSeries = this.meterOptions.map(meter => ({
+        name: this.$t('_billing.counterLabel', {
+          number: meter.counter,
+          meter: this.meterLabel(meter.id),
+        }),
+        type: 'column',
+        data: rows.map(row => ({
+          x: Date.parse(row.timestamp),
+          y: Number(row.meters[meter.id]?.delta) || 0,
+        })),
+      }))
+      return [
+        ...meterSeries,
+        {
+          name: this.$t('_billing.chartSpotPrice'),
+          type: 'line',
+          data: rows.map(row => ({
+            x: Date.parse(row.timestamp),
+            y: Number(row.spotPrice) || 0,
+          })),
+        },
+      ]
+    },
+    chartWidth() {
+      return Math.max(1200, (this.chartMonth?.exportRows.length || 0) * 3)
+    },
+    chartOptions() {
+      const meterSeriesNames = this.meterOptions.map(meter => this.$t('_billing.counterLabel', {
+        number: meter.counter,
+        meter: this.meterLabel(meter.id),
+      }))
+      return {
+        chart: {
+          type: 'line',
+          width: this.chartWidth,
+          height: 420,
+          animations: { enabled: false },
+          toolbar: { show: true },
+        },
+        colors: [
+          '#2563eb',
+          '#16a34a',
+          '#ca8a04',
+          '#9333ea',
+          '#0891b2',
+          '#ea580c',
+          '#dc2626',
+        ],
+        dataLabels: { enabled: false },
+        stroke: {
+          width: [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            2,
+          ],
+        },
+        plotOptions: { bar: { columnWidth: '75%' } },
+        xaxis: {
+          type: 'datetime',
+          labels: { datetimeUTC: false },
+        },
+        yaxis: [
+          {
+            seriesName: meterSeriesNames,
+            title: { text: this.$t('_billing.chartConsumptionAxis') },
+            labels: { formatter: value => Number(value).toFixed(2) },
+          },
+          {
+            seriesName: this.$t('_billing.chartSpotPrice'),
+            opposite: true,
+            title: { text: this.$t('_billing.chartPriceAxis') },
+            labels: { formatter: value => Number(value).toFixed(2) },
+          },
+        ],
+        tooltip: {
+          shared: true,
+          x: { format: 'dd MMM HH:mm' },
+        },
+        legend: { position: 'top' },
+      }
+    },
     grandTotal() {
       return this.totalFor('sales') + this.totalFor('transfer') + this.totalFor('tax')
     },
@@ -496,7 +663,7 @@ export default {
       return [1, 2, 3].map(number => ({
         number,
         billShare: this.months.reduce((total, month) => total + (month.residents.find(resident => resident.number === number)?.billShare || 0), 0),
-      })).filter(resident => resident.billShare > 0)
+      })).filter(resident => resident.billShare !== 0)
     },
   },
   methods: {
@@ -629,6 +796,22 @@ export default {
               total_kwh: total,
             })),
         ]))
+        const calibrationMeasurements = Object.fromEntries(meterIds.map((id) => {
+          const readings = sortedReadings[id]
+          const referenceReading = [...readings]
+            .reverse()
+            .find(reading => reading.timestamp <= meterCalibrationTimestamp)
+          return [
+            id,
+            referenceReading || null,
+          ]
+        }))
+        const meterOffsets = Object.fromEntries(meterIds.map(id => [
+          id,
+          calibrationMeasurements[id]
+            ? Number(this.meterReferenceReadings[id]) - calibrationMeasurements[id].total_kwh
+            : Number(this.meterReferenceReadings[id]),
+        ]))
         const firstMonth = new Date(firstMeterTimestamp)
         const lastMonth = new Date(lastMeterTimestamp)
         const months = []
@@ -650,6 +833,8 @@ export default {
           meterStart: firstMeterTimestamp,
           meterEnd: lastMeterTimestamp,
         }
+        this.calibrationMeasurements = calibrationMeasurements
+        this.meterOffsets = meterOffsets
         this.months = months
         this.csvStatus = this.$t('_billing.csvLoaded')
       } catch (error) {
@@ -725,10 +910,11 @@ export default {
             const month = createMonth(item.month)
             month.sales.consumption = this.urlNumber(item.sales?.consumption, month.sales.consumption)
             month.sales.monthlyFee = this.urlNumber(item.sales?.monthlyFee, month.sales.monthlyFee)
-            month.sales.cost = this.urlNumber(item.sales?.cost, month.sales.cost)
+            month.sales.cost = this.urlSignedNumber(item.sales?.cost, month.sales.cost)
             month.transfer.monthlyFee = this.urlNumber(item.transfer?.monthlyFee, month.transfer.monthlyFee)
             month.transfer.cost = this.urlNumber(item.transfer?.cost, month.transfer.cost)
             month.tax.cost = this.urlNumber(item.tax?.cost, month.tax.cost)
+            month.spotPriceMargin = this.urlNumber(item.spotPriceMargin, month.spotPriceMargin)
             return month
           })
         if (loadedMonths.length) this.months = loadedMonths
@@ -737,6 +923,10 @@ export default {
     urlNumber(value, fallback) {
       const number = Number(value)
       return Number.isFinite(number) && number >= 0 ? number : fallback
+    },
+    urlSignedNumber(value, fallback) {
+      const number = Number(value)
+      return Number.isFinite(number) ? number : fallback
     },
     linkState() {
       return {
@@ -753,12 +943,14 @@ export default {
             cost: Number(month.transfer.cost) || 0,
           },
           tax: { cost: Number(month.tax.cost) || 0 },
+          spotPriceMargin: Number(month.spotPriceMargin) || 0,
         })),
       }
     },
     async copyLink() {
       const url = new URL(window.location.href)
       url.search = ''
+      if (this.isPublicPage) url.searchParams.set('public', '1')
       url.searchParams.set('q', encodeBase64Url(this.linkState()))
       await navigator.clipboard.writeText(url.toString())
       this.linkCopied = true
@@ -814,11 +1006,22 @@ export default {
     formatDate(value) {
       return new Intl.DateTimeFormat('fi-FI', { dateStyle: 'short' }).format(value)
     },
+    formatDateTime(value) {
+      return new Intl.DateTimeFormat('fi-FI', {
+        dateStyle: 'short',
+        timeStyle: 'short',
+        timeZone: 'Europe/Helsinki',
+      }).format(new Date(value))
+    },
     formatEndDate(value) {
       return this.formatDate(new Date(value.getTime() - 1))
     },
+    openMeterChart(month) {
+      this.chartMonthId = month.id
+      this.isChartOpen = true
+    },
     exportCsv(month) {
-      const headers = ['timestamp', 'spotPrice_c_per_kWh', ...meterIds.flatMap((id, index) => [
+      const headers = ['timestamp', 'spotPricePlusMargin_c_per_kWh', ...meterIds.flatMap((id, index) => [
         `meterId${index + 1}_total_kWh`,
         `meterId${index + 1}_delta_kWh`,
       ])]
@@ -854,12 +1057,21 @@ export default {
         const hasInvalidOffset = meterIds.some(id => (
           this.meterOffsets[id] === '' || !Number.isFinite(Number(this.meterOffsets[id]))
         ))
+        const hasInvalidPriceMargin = this.months.some(month => (
+          month.spotPriceMargin === '' ||
+          !Number.isFinite(Number(month.spotPriceMargin)) ||
+          Number(month.spotPriceMargin) < 0
+        ))
         if (hasInvalidOpeningReading) {
           this.csvError = this.$t('_billing.invalidOpeningReading')
           return
         }
         if (hasInvalidOffset) {
           this.csvError = this.$t('_billing.invalidMeterOffset')
+          return
+        }
+        if (hasInvalidPriceMargin) {
+          this.csvError = this.$t('_billing.invalidSpotPriceMargin')
           return
         }
         const missingDataMonth = this.months.some((month) => {
@@ -889,7 +1101,12 @@ export default {
           const spotPrices = this.isPublicPage
             ? this.csvData.prices
             : await prices.load(month.start, month.end)
-          const priceByTimestamp = new Map(spotPrices.map(price => [new Date(price.start).getTime(), Number(price.priceCents)]))
+          const priceByTimestamp = new Map(spotPrices.map(price => [
+            new Date(price.start).getTime(),
+            this.isPublicPage
+              ? Number(price.priceCents) + Number(month.spotPriceMargin)
+              : Number(price.priceCents),
+          ]))
           const meterTotals = {}
           const readingsByMeter = Object.fromEntries(meterIds.map(id => [id, new Map()]))
           measurements.forEach((reading) => {
@@ -932,6 +1149,7 @@ export default {
             return {
               id,
               consumption: meter.consumption,
+              costCents: meter.costCents,
               averagePrice: meter.consumption ? meter.costCents / meter.consumption : 0,
             }
           })
@@ -942,26 +1160,63 @@ export default {
           const billConsumption = this.monthConsumption(month)
           const commonConsumption = Math.max(0, billConsumption - totalConsumption)
           const commonPerResident = commonConsumption / 3
+          const monthPriceSlots = [...priceByTimestamp.entries()].filter(([timestamp]) => (
+            timestamp >= month.start.getTime() && timestamp < month.end.getTime()
+          ))
+          const commonSpotCost = monthPriceSlots.length
+            ? commonConsumption / monthPriceSlots.length *
+              monthPriceSlots.reduce((sum, [, price]) => sum + price, 0) / 100
+            : 0
           const residents = [1, 2, 3].map(number => {
             const residentMeters = meterResults.slice((number - 1) * 2, number * 2)
             const meterConsumption = residentMeters.reduce((sum, meter) => sum + meter.consumption, 0)
-            const meterCost = residentMeters.reduce((sum, meter) => sum + meter.consumption * meter.averagePrice, 0)
+            const meterCostCents = residentMeters.reduce((sum, meter) => sum + meter.costCents, 0)
             return {
               number,
               meters: residentMeters,
               meterConsumption,
+              meterSpotCost: meterCostCents / 100,
               commonConsumption: commonPerResident,
               totalConsumption: meterConsumption + commonPerResident,
-              averagePrice: meterConsumption ? meterCost / meterConsumption : 0,
+              averagePrice: meterConsumption ? meterCostCents / meterConsumption : 0,
+              spotEnergyCostShare: 0,
               billShare: 0,
             }
           })
           const residentConsumptionTotal = residents.reduce((sum, resident) => sum + resident.totalConsumption, 0)
+          const modeledSalesCost = residents.reduce((sum, resident) => sum + resident.meterSpotCost, commonSpotCost)
+          const salesCostAdjustment = Number(month.sales.cost || 0) - modeledSalesCost
+          let allocatedSpotCost = 0
+          residents.forEach((resident, index) => {
+            if (index === residents.length - 1) {
+              resident.spotEnergyCostShare = Number((Number(month.sales.cost || 0) - allocatedSpotCost).toFixed(2))
+            } else {
+              resident.spotEnergyCostShare = Number((
+                resident.meterSpotCost +
+                commonSpotCost / residents.length +
+                salesCostAdjustment / residents.length
+              ).toFixed(2))
+              allocatedSpotCost += resident.spotEnergyCostShare
+            }
+          })
           const monthBillTotal = this.salesCost(month) + this.transferCost(month) + this.taxCost(month)
-          residents.forEach(resident => {
-            resident.billShare = residentConsumptionTotal
-              ? monthBillTotal * resident.totalConsumption / residentConsumptionTotal
-              : 0
+          const monthlyFees = Number(month.sales.monthlyFee || 0) + Number(month.transfer.monthlyFee || 0)
+          const consumptionBasedCharges = Number(month.transfer.cost || 0) + Number(month.tax.cost || 0)
+          let allocatedBillShare = 0
+          residents.forEach((resident, index) => {
+            const consumptionShare = residentConsumptionTotal
+              ? resident.totalConsumption / residentConsumptionTotal
+              : 1 / residents.length
+            if (index === residents.length - 1) {
+              resident.billShare = Number((monthBillTotal - allocatedBillShare).toFixed(2))
+            } else {
+              resident.billShare = Number((
+                resident.spotEnergyCostShare +
+                monthlyFees / residents.length +
+                consumptionBasedCharges * consumptionShare
+              ).toFixed(2))
+              allocatedBillShare += resident.billShare
+            }
           })
           month.meters = meterResults
           month.commonConsumption = commonConsumption
@@ -992,6 +1247,14 @@ h1 { font-size: 1.35rem; }
 .month-actions :deep(button), .month-picker input { width: 10rem; }
 .month-controls { border-bottom: 1px solid #e5e7eb; margin-bottom: 1rem; padding-bottom: 0.6rem; }
 .month-heading { align-items: center; margin-bottom: 0; padding: .25rem 0; }
+.price-margin { min-width: 10rem; color: #6b7280; }
+.price-margin span { display: flex; align-items: center; gap: .35rem; }
+.price-margin input { width: 7rem; }
+.calibration-grid { display: grid; gap: .6rem; }
+.calibration-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; gap: .75rem; border-top: 1px solid #e5e7eb; padding-top: .55rem; }
+.calibration-row small { display: block; margin-top: .2rem; color: #6b7280; font-size: .75rem; }
+.calibration-offset { display: flex; align-items: center; gap: .35rem; }
+.calibration-offset input { width: 7rem; }
 .starting-readings { margin-bottom: 1rem; padding: 1rem; background: #f8fafc; border: 1px solid #e5e7eb; border-radius: .5rem; }
 .starting-readings h2 { font-size: 1rem; }
 .starting-readings > p { margin: .35rem 0 .75rem; color: #6b7280; font-size: .82rem; }
@@ -1023,7 +1286,11 @@ input.user-input { border-color: #22a06b; box-shadow: 0 0 0 1px rgb(34 160 107 /
 .section-total { border-top: 1px solid #d1d5db; margin-top: .4rem; padding: .55rem 0 0; text-align: right; font-size: .85rem; }
 .invisible-input { visibility: hidden; }
 .meter-breakdown { margin-top: 1rem; background: #f8fafc; padding: 1rem; border: 1px solid #e5e7eb; border-radius: .5rem; }
+.meter-breakdown-heading, .chart-modal-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .meter-breakdown h2 { font-size: .95rem; margin-bottom: .75rem; }
+.meter-breakdown-heading h2 { margin-bottom: 0; }
+.consumption-chart-scroll { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.chart-modal-card { width: min(94vw, 1100px); }
 .resident-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
 .resident-card { background: white; border: 1px solid #dbe3ea; border-radius: .45rem; padding: .75rem; min-width: 0; }
 .resident-card-header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
@@ -1059,6 +1326,7 @@ input.user-input { border-color: #22a06b; box-shadow: 0 0 0 1px rgb(34 160 107 /
   .resident-bill-summary { grid-template-columns: 1fr; }
   .opening-meter-grid { grid-template-columns: 1fr; }
   .offset-grid { grid-template-columns: 1fr; }
+  .calibration-row { grid-template-columns: 1fr; }
 }
 @media print {
   @page { size: A4; margin: 12mm; }

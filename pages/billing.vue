@@ -111,14 +111,16 @@
             >
           </span>
         </label>
-        <UButton
-          v-if="month.exportRows.length"
-          icon="i-heroicons-arrow-down-tray"
-          variant="soft"
-          :label="$t('_billing.exportCsv')"
-          class="no-print"
-          @click="exportCsv(month)"
-        />
+        <div class="month-export-slot">
+          <UButton
+            v-if="month.exportRows.length"
+            icon="i-heroicons-arrow-down-tray"
+            variant="soft"
+            :label="$t('_billing.exportCsv')"
+            class="no-print"
+            @click="exportCsv(month)"
+          />
+        </div>
         <UButton
           v-if="months.length > 1"
           icon="i-heroicons-trash"
@@ -217,17 +219,26 @@
 
     <section class="charge-section">
       <h2>{{ $t('_billing.sales') }}</h2>
-      <div class="charge-table">
+      <div class="charge-table sales-charge-table">
         <div class="charge-table-row charge-table-header">
           <span>{{ $t('_billing.month') }}</span>
-          <span>{{ $t('_billing.consumption') }}</span>
+          <span>{{ $t('_billing.measuredConsumption') }}</span>
+          <span>{{ $t('_billing.billedConsumption') }}</span>
           <span>{{ $t('_billing.unitPrice') }}</span>
           <span>{{ $t('_billing.monthlyFee') }}</span>
           <span>{{ $t('_billing.sum') }}</span>
         </div>
         <div v-for="month in months" :key="`sales-${month.id}`" class="charge-table-row">
           <strong>{{ month.month }}</strong>
-          <input v-model.number="month.sales.consumption" class="user-input" type="number" min="0" step="0.001">
+          <input :value="formatNumber(measuredConsumption(month))" type="text" readonly>
+          <input
+            v-model.number="month.sales.consumption"
+            class="user-input"
+            type="number"
+            min="0"
+            step="0.001"
+            :aria-label="$t('_billing.billedConsumption')"
+          >
           <input :value="formatNumber(unitPrice(month.sales, month), 5)" type="text" readonly>
           <input v-model.number="month.sales.monthlyFee" type="number" min="0" step="0.01">
           <input v-model.number="month.sales.cost" class="user-input" type="number" step="0.01">
@@ -309,6 +320,34 @@
               <div><span>{{ $t('_billing.totalResidentConsumption') }}</span><strong>{{ formatNumber(resident.totalConsumption) }} kWh</strong></div>
               <div><span>{{ $t('_billing.spotEnergyCostShare') }}</span><strong>{{ formatMoney(resident.spotEnergyCostShare) }} €</strong></div>
               <div><span>{{ $t('_billing.averagePrice') }}</span><strong>{{ formatNumber(resident.averagePrice, 3) }} c/kWh</strong></div>
+              <div>
+                <span>{{ $t('_billing.commonAveragePrice') }}</span>
+                <strong v-if="resident.commonAveragePrice !== null">{{ formatNumber(resident.commonAveragePrice, 3) }} c/kWh</strong>
+                <strong v-else>–</strong>
+              </div>
+              <div class="resident-month-bill">
+                <span>{{ $t('_billing.monthBillShare') }}</span>
+                <div>
+                  <span>{{ $t('_billing.salesIncludingMargin') }}</span>
+                  <strong>{{ formatMoney(resident.spotEnergyCostShare) }} €</strong>
+                </div>
+                <div>
+                  <span>{{ $t('_billing.monthlyFees') }}</span>
+                  <strong>{{ formatMoney(resident.monthlyFeesShare) }} €</strong>
+                </div>
+                <div>
+                  <span>{{ $t('_billing.transferCharge') }}</span>
+                  <strong>{{ formatMoney(resident.transferChargeShare) }} €</strong>
+                </div>
+                <div>
+                  <span>{{ $t('_billing.taxCharge') }}</span>
+                  <strong>{{ formatMoney(resident.taxShare) }} €</strong>
+                </div>
+                <div class="resident-month-bill-total">
+                  <span>{{ $t('_billing.total') }}</span>
+                  <strong>{{ formatMoney(resident.billShare) }} €</strong>
+                </div>
+              </div>
             </div>
           </article>
         </div>
@@ -321,6 +360,11 @@
           }) }}</small>
           <small>{{ $t('_billing.splitEqually') }}</small>
           <small>{{ $t('_billing.spotCostAllocationHelp') }}</small>
+          <small v-if="month.usedBilledAveragePriceEstimate">
+            {{ $t('_billing.missingSpotPricesEstimated', {
+              price: formatNumber(month.estimatedPriceCents, 3),
+            }) }}
+          </small>
         </div>
       </section>
     </template>
@@ -351,10 +395,31 @@
       </UCard>
     </UModal>
 
-    <div v-if="residentBillTotals.length" class="resident-bill-summary">
-      <div v-for="resident in residentBillTotals" :key="resident.number">
-        <span>{{ $t('_billing.apartment', { letter: apartmentLetter(resident.number) }) }}</span>
-        <strong>{{ formatMoney(resident.billShare) }} €</strong>
+    <div v-if="residentBillTotals.length" class="resident-bill-summary-section">
+      <h2>{{ $t('_billing.allMonthsBillShare') }}</h2>
+      <div class="resident-bill-summary">
+        <div v-for="resident in residentBillTotals" :key="resident.number">
+          <span>{{ $t('_billing.apartment', { letter: apartmentLetter(resident.number) }) }}</span>
+          <div class="resident-bill-components">
+            <div>
+              <span>{{ $t('_billing.salesIncludingMargin') }}</span>
+              <strong>{{ formatMoney(resident.salesShare) }} €</strong>
+            </div>
+            <div>
+              <span>{{ $t('_billing.monthlyFees') }}</span>
+              <strong>{{ formatMoney(resident.monthlyFeesShare) }} €</strong>
+            </div>
+            <div>
+              <span>{{ $t('_billing.transferCharge') }}</span>
+              <strong>{{ formatMoney(resident.transferShare) }} €</strong>
+            </div>
+            <div>
+              <span>{{ $t('_billing.taxCharge') }}</span>
+              <strong>{{ formatMoney(resident.taxShare) }} €</strong>
+            </div>
+          </div>
+          <strong class="resident-bill-total">{{ formatMoney(resident.billShare) }} €</strong>
+        </div>
       </div>
     </div>
 
@@ -448,6 +513,8 @@ const createMonth = (month = localMonthValue(new Date())) => ({
   residents: [],
   commonConsumption: 0,
   exportRows: [],
+  usedBilledAveragePriceEstimate: false,
+  estimatedPriceCents: null,
   openingCounters: createOpeningCounters(),
 })
 
@@ -662,6 +729,10 @@ export default {
     residentBillTotals() {
       return [1, 2, 3].map(number => ({
         number,
+        salesShare: this.months.reduce((total, month) => total + (month.residents.find(resident => resident.number === number)?.spotEnergyCostShare || 0), 0),
+        monthlyFeesShare: this.months.reduce((total, month) => total + (month.residents.find(resident => resident.number === number)?.monthlyFeesShare || 0), 0),
+        transferShare: this.months.reduce((total, month) => total + (month.residents.find(resident => resident.number === number)?.transferChargeShare || 0), 0),
+        taxShare: this.months.reduce((total, month) => total + (month.residents.find(resident => resident.number === number)?.taxShare || 0), 0),
         billShare: this.months.reduce((total, month) => total + (month.residents.find(resident => resident.number === number)?.billShare || 0), 0),
       })).filter(resident => resident.billShare !== 0)
     },
@@ -778,7 +849,6 @@ export default {
         if (buffer) processLine(buffer.replace(/\r$/, ''))
 
         if (!headerIndexes) throw new Error(this.$t('_billing.csvMissingColumns'))
-        if (!pricesByTimestamp.size) throw new Error(this.$t('_billing.csvNoPrices'))
         if (!meterRows) throw new Error(this.$t('_billing.csvNoMeters'))
 
         const sortedPrices = [...pricesByTimestamp.entries()]
@@ -848,34 +918,68 @@ export default {
       const measurements = []
       const start = month.start.getTime()
       const end = month.end.getTime()
+      const getOpeningValue = (openingReading, meterOffset) => {
+        if (openingReading.value === '' || openingReading.value === null) return null
+        return openingReading.isTrueReading
+          ? Number(openingReading.value)
+          : Number(openingReading.value) / 1000 + meterOffset
+      }
       for (const id of meterIds) {
         const readings = this.csvData.readingsByMeter[id]
+        const meterOffset = Number(this.meterOffsets[id])
         const openingReading = month.openingCounters[id]
-        const manualValue = openingReading.value === '' || openingReading.value === null
-          ? null
-          : openingReading.isTrueReading
-            ? Number(openingReading.value)
-            : Number(openingReading.value) / 1000 + Number(this.meterOffsets[id])
+        const manualValue = getOpeningValue(openingReading, meterOffset)
         let startingValue = manualValue
-        if (manualValue !== null) {
-          startingValue = manualValue
-        } else {
+        if (manualValue === null) {
           const previous = readings.filter(reading => reading.timestamp <= start).at(-1)
-          if (previous) startingValue = previous.total_kwh + Number(this.meterOffsets[id])
+          if (previous) startingValue = previous.total_kwh + meterOffset
         }
 
+        const firstReadingAfterStart = readings.find(reading => reading.timestamp > start)
+        if (startingValue === null && firstReadingAfterStart) {
+          const previousOpeningMonth = this.months
+            .filter(candidate => (
+              candidate.start.getTime() < start &&
+              getOpeningValue(candidate.openingCounters[id], meterOffset) !== null
+            ))
+            .at(-1)
+          if (previousOpeningMonth) {
+            const previousStart = previousOpeningMonth.start.getTime()
+            const previousValue = getOpeningValue(previousOpeningMonth.openingCounters[id], meterOffset)
+            const elapsed = firstReadingAfterStart.timestamp - previousStart
+            if (elapsed > 0) {
+              const firstMeasuredValue = firstReadingAfterStart.total_kwh + meterOffset
+              startingValue = previousValue +
+                (firstMeasuredValue - previousValue) * (start - previousStart) / elapsed
+            }
+          }
+        }
+
+        const interpolationStartValue = startingValue
+        const firstMeasuredValue = firstReadingAfterStart
+          ? firstReadingAfterStart.total_kwh + meterOffset
+          : null
         let readingIndex = 0
         while (readingIndex < readings.length && readings[readingIndex].timestamp <= start) readingIndex += 1
         for (let timestamp = start; timestamp <= end; timestamp += quarterHour) {
           while (readingIndex < readings.length && readings[readingIndex].timestamp <= timestamp) {
-            startingValue = readings[readingIndex].total_kwh + Number(this.meterOffsets[id])
+            startingValue = readings[readingIndex].total_kwh + meterOffset
             readingIndex += 1
           }
           if (startingValue === null) continue
+          const canInterpolate = interpolationStartValue !== null &&
+            firstReadingAfterStart &&
+            timestamp < firstReadingAfterStart.timestamp
+          const totalValue = canInterpolate
+            ? interpolationStartValue +
+              (firstMeasuredValue - interpolationStartValue) *
+              (timestamp - start) /
+              (firstReadingAfterStart.timestamp - start)
+            : startingValue
           measurements.push({
             id,
             timestamp: new Date(timestamp).toISOString(),
-            total_kwh: startingValue,
+            total_kwh: totalValue,
           })
         }
       }
@@ -961,6 +1065,8 @@ export default {
         meters: [],
         residents: [],
         exportRows: [],
+        usedBilledAveragePriceEstimate: false,
+        estimatedPriceCents: null,
         openingCounters: createOpeningCounters(),
       })
     },
@@ -979,6 +1085,9 @@ export default {
     },
     monthConsumption(month) {
       return Number(month.sales.consumption) || 0
+    },
+    measuredConsumption(month) {
+      return month.meters.reduce((total, meter) => total + meter.consumption, 0)
     },
     totalFor(type) {
       return this.months.reduce((total, month) => total + this[`${type}Cost`](month), 0)
@@ -1021,7 +1130,7 @@ export default {
       this.isChartOpen = true
     },
     exportCsv(month) {
-      const headers = ['timestamp', 'spotPricePlusMargin_c_per_kWh', ...meterIds.flatMap((id, index) => [
+      const headers = ['timestamp', 'effectivePrice_c_per_kWh', ...meterIds.flatMap((id, index) => [
         `meterId${index + 1}_total_kWh`,
         `meterId${index + 1}_delta_kWh`,
       ])]
@@ -1074,24 +1183,12 @@ export default {
           this.csvError = this.$t('_billing.invalidSpotPriceMargin')
           return
         }
-        const missingDataMonth = this.months.some((month) => {
-          const start = month.start.getTime()
-          const end = month.end.getTime()
-          const hasPrices = this.csvData.prices.some((price) => {
-            const timestamp = new Date(price.start).getTime()
-            return timestamp >= start && timestamp < end
-          })
-          return !hasPrices
-        })
-        if (missingDataMonth) {
-          this.csvError = this.$t('_billing.csvMonthNoData')
-          return
-        }
       }
       this.isCalculating = true
       try {
         const prices = this.isPublicPage ? null : useElectricityPrices()
         for (const month of this.months) {
+          const monthIndex = this.months.indexOf(month)
           const measurements = this.isPublicPage
             ? this.csvMeasurementsForMonth(month)
             : this.mockData === '1'
@@ -1118,22 +1215,56 @@ export default {
             }
             if (previous) {
               const delta = Math.max(0, current - previous.value)
-              const price = priceByTimestamp.get(new Date(previous.timestamp).getTime()) || 0
+              const priceTimestamp = new Date(previous.timestamp).getTime()
+              const price = priceByTimestamp.get(priceTimestamp)
               previous.consumption += delta
-              previous.costCents += delta * price
+              if (price === undefined) {
+                if (this.isPublicPage) {
+                  previous.unpricedConsumption += delta
+                }
+              } else {
+                previous.costCents += delta * price
+              }
             } else {
-              meterTotals[reading.id] = { value: current, timestamp: reading.timestamp, consumption: 0, costCents: 0 }
+              meterTotals[reading.id] = {
+                value: current,
+                timestamp: reading.timestamp,
+                consumption: 0,
+                costCents: 0,
+                unpricedConsumption: 0,
+              }
               return
             }
             previous.value = current
             previous.timestamp = reading.timestamp
           })
+          const measuredConsumption = meterIds.reduce((total, id) => (
+            total + (meterTotals[id]?.consumption || 0)
+          ), 0)
+          if (!month.sales.consumption) {
+            month.sales.consumption = measuredConsumption
+          }
+          const billedConsumption = this.monthConsumption(month)
+          const estimatedPriceCents = billedConsumption
+            ? Number(month.sales.cost || 0) / billedConsumption * 100
+            : 0
+          const hasUnpricedConsumption = meterIds.some(id => meterTotals[id]?.unpricedConsumption > 0)
+          meterIds.forEach((id) => {
+            const meter = meterTotals[id]
+            if (meter) {
+              meter.costCents += meter.unpricedConsumption * estimatedPriceCents
+            }
+          })
+          month.usedBilledAveragePriceEstimate = hasUnpricedConsumption
+          month.estimatedPriceCents = hasUnpricedConsumption ? estimatedPriceCents : null
           const exportTimestamps = [...new Set(measurements
             .map(reading => new Date(reading.timestamp).getTime())
             .filter(timestamp => timestamp >= month.start.getTime() && timestamp < month.end.getTime()))].sort((a, b) => a - b)
           month.exportRows = exportTimestamps.map(timestamp => ({
             timestamp: finnishIsoString(timestamp),
-            spotPrice: priceByTimestamp.get(timestamp) || 0,
+            spotPrice: priceByTimestamp.has(timestamp)
+              ? priceByTimestamp.get(timestamp)
+              : estimatedPriceCents,
             meters: Object.fromEntries(meterIds.map(id => {
               const readings = readingsByMeter[id]
               const total = readings.get(timestamp)
@@ -1154,19 +1285,9 @@ export default {
             }
           })
           const totalConsumption = meterResults.reduce((sum, meter) => sum + meter.consumption, 0)
-          if (!month.sales.consumption) {
-            month.sales.consumption = totalConsumption
-          }
           const billConsumption = this.monthConsumption(month)
           const commonConsumption = Math.max(0, billConsumption - totalConsumption)
           const commonPerResident = commonConsumption / 3
-          const monthPriceSlots = [...priceByTimestamp.entries()].filter(([timestamp]) => (
-            timestamp >= month.start.getTime() && timestamp < month.end.getTime()
-          ))
-          const commonSpotCost = monthPriceSlots.length
-            ? commonConsumption / monthPriceSlots.length *
-              monthPriceSlots.reduce((sum, [, price]) => sum + price, 0) / 100
-            : 0
           const residents = [1, 2, 3].map(number => {
             const residentMeters = meterResults.slice((number - 1) * 2, number * 2)
             const meterConsumption = residentMeters.reduce((sum, meter) => sum + meter.consumption, 0)
@@ -1179,44 +1300,87 @@ export default {
               commonConsumption: commonPerResident,
               totalConsumption: meterConsumption + commonPerResident,
               averagePrice: meterConsumption ? meterCostCents / meterConsumption : 0,
+              commonAveragePrice: null,
               spotEnergyCostShare: 0,
+              monthlyFeesShare: 0,
+              transferChargeShare: 0,
+              taxShare: 0,
               billShare: 0,
             }
           })
           const residentConsumptionTotal = residents.reduce((sum, resident) => sum + resident.totalConsumption, 0)
-          const modeledSalesCost = residents.reduce((sum, resident) => sum + resident.meterSpotCost, commonSpotCost)
-          const salesCostAdjustment = Number(month.sales.cost || 0) - modeledSalesCost
-          let allocatedSpotCost = 0
+          const consumptionShares = residents.map(resident => residentConsumptionTotal
+            ? resident.totalConsumption / residentConsumptionTotal
+            : 1 / residents.length)
+          const salesCost = Number(month.sales.cost || 0)
+          const measuredSalesCost = residents.reduce((sum, resident) => sum + resident.meterSpotCost, 0)
+          const commonSalesCost = salesCost - measuredSalesCost
+          const commonCostPerKwh = commonConsumption > 0
+            ? commonSalesCost / commonConsumption
+            : 0
+          const salesCostSharesCents = residents.map((resident, index) => Math.round((
+            resident.meterSpotCost +
+            (commonConsumption > 0
+              ? resident.commonConsumption * commonCostPerKwh
+              : commonSalesCost * consumptionShares[index])
+          ) * 100))
+          let spotCostRemainderCents = Math.round(Number(month.sales.cost || 0) * 100) -
+            salesCostSharesCents.reduce((total, cost) => total + cost, 0)
+          let remainderIndex = 0
+          while (spotCostRemainderCents !== 0) {
+            const adjustment = Math.sign(spotCostRemainderCents)
+            const residentIndex = (monthIndex + remainderIndex) % residents.length
+            salesCostSharesCents[residentIndex] += adjustment
+            spotCostRemainderCents -= adjustment
+            remainderIndex += 1
+          }
           residents.forEach((resident, index) => {
-            if (index === residents.length - 1) {
-              resident.spotEnergyCostShare = Number((Number(month.sales.cost || 0) - allocatedSpotCost).toFixed(2))
-            } else {
-              resident.spotEnergyCostShare = Number((
-                resident.meterSpotCost +
-                commonSpotCost / residents.length +
-                salesCostAdjustment / residents.length
-              ).toFixed(2))
-              allocatedSpotCost += resident.spotEnergyCostShare
-            }
+            resident.commonAveragePrice = commonConsumption > 0 ? commonCostPerKwh * 100 : null
+            resident.spotEnergyCostShare = salesCostSharesCents[index] / 100
           })
-          const monthBillTotal = this.salesCost(month) + this.transferCost(month) + this.taxCost(month)
-          const monthlyFees = Number(month.sales.monthlyFee || 0) + Number(month.transfer.monthlyFee || 0)
-          const consumptionBasedCharges = Number(month.transfer.cost || 0) + Number(month.tax.cost || 0)
-          let allocatedBillShare = 0
-          residents.forEach((resident, index) => {
-            const consumptionShare = residentConsumptionTotal
-              ? resident.totalConsumption / residentConsumptionTotal
-              : 1 / residents.length
-            if (index === residents.length - 1) {
-              resident.billShare = Number((monthBillTotal - allocatedBillShare).toFixed(2))
-            } else {
-              resident.billShare = Number((
-                resident.spotEnergyCostShare +
-                monthlyFees / residents.length +
-                consumptionBasedCharges * consumptionShare
-              ).toFixed(2))
-              allocatedBillShare += resident.billShare
+          const salesMonthlyFee = Number(month.sales.monthlyFee || 0)
+          const transferMonthlyFee = Number(month.transfer.monthlyFee || 0)
+          const transferCharge = Number(month.transfer.cost || 0)
+          const taxCharge = Number(month.tax.cost || 0)
+          const splitMonthlyFee = (fee, rotation) => {
+            const cents = Math.round(fee * 100)
+            const baseShareCents = Math.floor(cents / residents.length)
+            const remainderCents = cents - baseShareCents * residents.length
+            return residents.map((_, index) => {
+              const rotatedIndex = (index - rotation + residents.length) % residents.length
+              return baseShareCents + (rotatedIndex < remainderCents ? 1 : 0)
+            })
+          }
+          const salesFeeSharesCents = splitMonthlyFee(salesMonthlyFee, monthIndex % residents.length)
+          const transferFeeSharesCents = splitMonthlyFee(transferMonthlyFee, (monthIndex + 1) % residents.length)
+          const allocateChargeByConsumption = (charge, rotation) => {
+            const sharesCents = consumptionShares.map(share => Math.round(charge * share * 100))
+            let remainderCents = Math.round(charge * 100) -
+              sharesCents.reduce((total, cents) => total + cents, 0)
+            let remainderIndex = 0
+            while (remainderCents !== 0) {
+              const adjustment = Math.sign(remainderCents)
+              const residentIndex = (rotation + remainderIndex) % residents.length
+              sharesCents[residentIndex] += adjustment
+              remainderCents -= adjustment
+              remainderIndex += 1
             }
+            return sharesCents.map(cents => cents / 100)
+          }
+          const transferChargeShares = allocateChargeByConsumption(transferCharge, (monthIndex + 2) % residents.length)
+          const taxShares = allocateChargeByConsumption(taxCharge, monthIndex % residents.length)
+          residents.forEach((resident, index) => {
+            const salesFeeShare = salesFeeSharesCents[index] / 100
+            const transferFeeShare = transferFeeSharesCents[index] / 100
+            resident.transferChargeShare = transferChargeShares[index]
+            resident.taxShare = taxShares[index]
+            resident.monthlyFeesShare = salesFeeShare + transferFeeShare
+            resident.billShare = Number((
+              resident.spotEnergyCostShare +
+              resident.monthlyFeesShare +
+              resident.transferChargeShare +
+              resident.taxShare
+            ).toFixed(2))
           })
           month.meters = meterResults
           month.commonConsumption = commonConsumption
@@ -1246,7 +1410,8 @@ h1 { font-size: 1.35rem; }
 .month-actions { margin-bottom: .5rem; }
 .month-actions :deep(button), .month-picker input { width: 10rem; }
 .month-controls { border-bottom: 1px solid #e5e7eb; margin-bottom: 1rem; padding-bottom: 0.6rem; }
-.month-heading { align-items: center; margin-bottom: 0; padding: .25rem 0; }
+.month-heading { display: grid; grid-template-columns: 10rem minmax(12rem, 1fr) 10rem 7.5rem 2rem; gap: .75rem; align-items: center; justify-content: stretch; margin-bottom: 0; padding: .25rem 0; }
+.month-export-slot { display: flex; justify-content: flex-end; min-width: 7.5rem; }
 .price-margin { min-width: 10rem; color: #6b7280; }
 .price-margin span { display: flex; align-items: center; gap: .35rem; }
 .price-margin input { width: 7rem; }
@@ -1274,10 +1439,11 @@ h1 { font-size: 1.35rem; }
 .month-picker, label { display: flex; flex-direction: column; gap: .35rem; font-size: .8rem; color: #6b7280; }
 input { border: 1px solid #d1d5db; border-radius: .375rem; padding: .45rem .55rem; color: #111827; background: white; min-width: 0; }
 input:read-only { background: #f3f4f6; color: #6b7280; cursor: default; }
-input.user-input { border-color: #22a06b; box-shadow: 0 0 0 1px rgb(34 160 107 / 15%); }
+input.user-input { border: 2px solid #22a06b; box-shadow: 0 0 0 1px rgb(34 160 107 / 15%); }
 .date-range { display: flex; gap: 1rem; color: #6b7280; font-size: .8rem; }
 .charge-table { overflow-x: auto; }
 .charge-table-row { display: grid; grid-template-columns: minmax(7rem, .8fr) repeat(4, minmax(7rem, 1fr)); gap: .65rem; align-items: end; min-width: 42rem; padding: .45rem 0; }
+.sales-charge-table .charge-table-row { grid-template-columns: minmax(7rem, .8fr) repeat(5, minmax(7rem, 1fr)); min-width: 49rem; }
 .charge-table-header { color: #6b7280; font-size: .75rem; font-weight: 600; align-items: center; }
 .charge-table-row strong { color: #374151; }
 .charge-table-row input { width: 100%; }
@@ -1304,10 +1470,19 @@ input.user-input { border-color: #22a06b; box-shadow: 0 0 0 1px rgb(34 160 107 /
 .resident-stats div { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
 .resident-stats span, .resident-bill span { color: #6b7280; font-size: .7rem; }
 .resident-stats strong { font-size: .78rem; }
-.resident-bill-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; border-top: 1px solid #d1d5db; margin-top: .75rem; padding-top: .75rem; }
-.resident-bill-summary div { display: flex; justify-content: space-between; align-items: center; gap: .5rem; background: #fff7ed; border: 2px solid #f97316; border-radius: .25rem; padding: .45rem .65rem; font-size: .78rem; }
+.resident-month-bill { grid-column: 1 / -1; border-top: 1px solid #e5e7eb; margin-top: .15rem; padding-top: .45rem; }
+.resident-month-bill > div { display: flex; flex-direction: row; justify-content: space-between; gap: .35rem; }
+.resident-month-bill > div span { font-size: .65rem; }
+.resident-month-bill > div strong { font-size: .7rem; white-space: nowrap; }
+.resident-month-bill .resident-month-bill-total { border-top: 1px solid #e5e7eb; margin-top: .15rem; padding-top: .15rem; }
+.resident-bill-summary-section { margin-top: .75rem; }
+.resident-bill-summary-section h2 { margin-bottom: .5rem; font-size: .95rem; }
+.resident-bill-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; border-top: 1px solid #d1d5db; padding-top: .75rem; }
+.resident-bill-summary > div { display: flex; flex-direction: column; gap: .35rem; background: #fff7ed; border: 2px solid #f97316; border-radius: .25rem; padding: .45rem .65rem; font-size: .78rem; }
+.resident-bill-components { display: grid; gap: .15rem; }
+.resident-bill-components div { display: flex; justify-content: space-between; gap: .5rem; }
 .resident-bill-summary span { color: #6b7280; }
-.resident-bill-summary strong { color: #166534; }
+.resident-bill-summary .resident-bill-total { align-self: flex-end; color: #166534; }
 .common-summary { display: flex; align-items: baseline; gap: .5rem; border-top: 1px solid #d1d5db; margin-top: 1rem; padding-top: .7rem; font-size: .8rem; }
 .common-summary span { color: #374151; }
 .common-summary small { color: #6b7280; }
@@ -1318,6 +1493,9 @@ input.user-input { border-color: #22a06b; box-shadow: 0 0 0 1px rgb(34 160 107 /
 .grand-total { color: #111827; }
 .empty-state { padding: 2rem 0; color: #6b7280; }
 @media (max-width: 700px) {
+  .month-heading { grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+  .month-picker, .date-range, .price-margin { grid-column: 1 / -1; }
+  .month-export-slot { grid-column: 1; justify-content: flex-start; }
   .date-range { flex-direction: column; gap: .2rem; }
   .billing-footer { align-items: stretch; display: flex; flex-direction: column; }
   .calculate-action, .export-actions { width: 100%; justify-content: stretch; }
@@ -1341,6 +1519,7 @@ input.user-input { border-color: #22a06b; box-shadow: 0 0 0 1px rgb(34 160 107 /
   .date-range { gap: .5rem; }
   .charge-table { overflow: visible; }
   .charge-table-row { grid-template-columns: minmax(5rem, .8fr) repeat(4, minmax(0, 1fr)); min-width: 0; gap: .35rem; padding: .2rem 0; }
+  .sales-charge-table .charge-table-row { grid-template-columns: minmax(4.5rem, .8fr) repeat(5, minmax(0, 1fr)); }
   .charge-table-row input { min-width: 0; padding: .25rem; }
   .charge-section { padding: .35rem 0 .5rem; break-inside: auto; }
   .charge-section h2 { margin-bottom: .15rem; }

@@ -97,6 +97,7 @@ export default {
     chartSpotPrice: 'Spot-hinta + marginaali / laskun keskihinnan arvio (c/kWh)',
     chartConsumptionAxis: 'Kulutus 15 minuutissa (kWh)',
     chartPriceAxis: 'Käytetty hinta (c/kWh)',
+    chartEstimatedDelta: 'Arvioitu kulutusmuutos (harmaa)',
     addMonth: 'Lisää kuukausi',
     removeMonth: 'Poista kuukausi',
     month: 'Kuukausi',

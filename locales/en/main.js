@@ -96,6 +96,7 @@ export default {
     chartSpotPrice: 'Spot price + margin / billed-price estimate (c/kWh)',
     chartConsumptionAxis: 'Consumption per 15 min (kWh)',
     chartPriceAxis: 'Effective price (c/kWh)',
+    chartEstimatedDelta: 'Estimated consumption delta (gray)',
     addMonth: 'Add month',
     removeMonth: 'Remove month',
     month: 'Month',

@@ -384,10 +384,13 @@
           </div>
         </template>
         <div v-if="chartMonth" class="consumption-chart-scroll">
+          <p class="chart-estimate-key">
+            <span class="chart-estimate-swatch" />
+            {{ $t('_billing.chartEstimatedDelta') }}
+          </p>
           <apexchart
             type="line"
             :height="420"
-            :width="chartWidth"
             :options="chartOptions"
             :series="chartSeries"
           />
@@ -665,6 +668,9 @@ export default {
         data: rows.map(row => ({
           x: Date.parse(row.timestamp),
           y: Number(row.meters[meter.id]?.delta) || 0,
+          ...(row.meters[meter.id]?.isEstimated
+            ? { fillColor: '#9ca3af' }
+            : {}),
         })),
       }))
       return [
@@ -679,9 +685,6 @@ export default {
         },
       ]
     },
-    chartWidth() {
-      return Math.max(1200, (this.chartMonth?.exportRows.length || 0) * 3)
-    },
     chartOptions() {
       const meterSeriesNames = this.meterOptions.map(meter => this.$t('_billing.counterLabel', {
         number: meter.counter,
@@ -690,7 +693,6 @@ export default {
       return {
         chart: {
           type: 'line',
-          width: this.chartWidth,
           height: 420,
           animations: { enabled: false },
           toolbar: { show: true },
@@ -706,6 +708,7 @@ export default {
         ],
         dataLabels: { enabled: false },
         stroke: {
+          curve: 'stepline',
           width: [
             0,
             0,
@@ -719,6 +722,7 @@ export default {
         plotOptions: { bar: { columnWidth: '75%' } },
         xaxis: {
           type: 'datetime',
+          tickAmount: 8,
           labels: { datetimeUTC: false },
         },
         yaxis: [
@@ -886,9 +890,13 @@ export default {
         ]))
         const calibrationMeasurements = Object.fromEntries(meterIds.map((id) => {
           const readings = sortedReadings[id]
-          const referenceReading = [...readings]
-            .reverse()
-            .find(reading => reading.timestamp <= activeMeterCalibration.timestamp)
+          const referenceReading = readings.reduce((closest, reading) => (
+            !closest ||
+            Math.abs(reading.timestamp - activeMeterCalibration.timestamp) <
+              Math.abs(closest.timestamp - activeMeterCalibration.timestamp)
+              ? reading
+              : closest
+          ), null)
           return [
             id,
             referenceReading || null,
@@ -998,6 +1006,7 @@ export default {
             id,
             timestamp: new Date(timestamp).toISOString(),
             total_kwh: totalValue,
+            isEstimated: Boolean(canInterpolate),
           })
         }
       }
@@ -1229,7 +1238,10 @@ export default {
             const previous = meterTotals[reading.id]
             const timestamp = new Date(reading.timestamp).getTime()
             if (readingsByMeter[reading.id]) {
-              readingsByMeter[reading.id].set(timestamp, current)
+              readingsByMeter[reading.id].set(timestamp, {
+                total: current,
+                isEstimated: Boolean(reading.isEstimated),
+              })
             }
             if (previous) {
               const delta = Math.max(0, current - previous.value)
@@ -1285,11 +1297,17 @@ export default {
               : estimatedPriceCents,
             meters: Object.fromEntries(meterIds.map(id => {
               const readings = readingsByMeter[id]
-              const total = readings.get(timestamp)
+              const current = readings.get(timestamp)
               const next = readings.get(timestamp + quarterHour)
+              const total = current?.total
               return [id, {
                 total: total ?? '',
-                delta: total === undefined || next === undefined ? 0 : Math.max(0, next - total),
+                delta: total === undefined || next === undefined ? 0 : Math.max(0, next.total - total),
+                isEstimated: Boolean(
+                  total !== undefined &&
+                  next !== undefined &&
+                  (current.isEstimated || next.isEstimated)
+                ),
               }]
             })),
           }))
@@ -1474,6 +1492,8 @@ input.user-input { border: 2px solid #22a06b; box-shadow: 0 0 0 1px rgb(34 160 1
 .meter-breakdown h2 { font-size: .95rem; margin-bottom: .75rem; }
 .meter-breakdown-heading h2 { margin-bottom: 0; }
 .consumption-chart-scroll { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.chart-estimate-key { display: flex; align-items: center; gap: .4rem; margin-bottom: .5rem; color: #6b7280; font-size: .8rem; }
+.chart-estimate-swatch { display: inline-block; width: .8rem; height: .8rem; background: #9ca3af; border-radius: .15rem; }
 .chart-modal-card { width: min(94vw, 1100px); }
 .resident-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
 .resident-card { background: white; border: 1px solid #dbe3ea; border-radius: .45rem; padding: .75rem; min-width: 0; }

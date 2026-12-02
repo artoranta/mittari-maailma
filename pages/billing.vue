@@ -486,8 +486,26 @@ const defaultMeterReferenceReadings = {
   'resident-3a': 2160.60,
   'resident-3b': 3613.36,
 }
-// 18:00 in Helsinki on this date is 15:00 UTC.
-const meterCalibrationTimestamp = Date.parse('2026-10-07T15:00:00.000Z')
+const meterCalibrationHistory = [
+  {
+    // 18:00 in Helsinki on this date is 15:00 UTC.
+    timestamp: Date.parse('2026-10-07T15:00:00.000Z'),
+    referenceReadings: defaultMeterReferenceReadings,
+  },
+  {
+    // 13:20 in Helsinki on this date is 11:20 UTC.
+    timestamp: Date.parse('2026-12-02T11:20:00.000Z'),
+    referenceReadings: {
+      'resident-1a': 2290.86,
+      'resident-1b': 8901.31,
+      'resident-2a': 431.26,
+      'resident-2b': 11715.00,
+      'resident-3a': 2256.09,
+      'resident-3b': 3884.05,
+    },
+  },
+]
+const activeMeterCalibration = meterCalibrationHistory[meterCalibrationHistory.length - 1]
 const createOpeningCounters = () => meterIds.reduce((counters, id) => {
   counters[id] = { value: '', isTrueReading: true }
   return counters
@@ -585,8 +603,8 @@ export default {
       csvData: null,
       csvStatus: '',
       csvError: '',
-      meterOffsets: { ...defaultMeterReferenceReadings },
-      meterReferenceReadings: { ...defaultMeterReferenceReadings },
+      meterOffsets: { ...activeMeterCalibration.referenceReadings },
+      meterReferenceReadings: { ...activeMeterCalibration.referenceReadings },
       calibrationMeasurements: {},
       isChartOpen: false,
       chartMonthId: null,
@@ -870,7 +888,7 @@ export default {
           const readings = sortedReadings[id]
           const referenceReading = [...readings]
             .reverse()
-            .find(reading => reading.timestamp <= meterCalibrationTimestamp)
+            .find(reading => reading.timestamp <= activeMeterCalibration.timestamp)
           return [
             id,
             referenceReading || null,

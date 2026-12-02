@@ -369,8 +369,21 @@
       </section>
     </template>
 
-    <UModal v-model="isChartOpen">
-      <UCard class="chart-modal-card">
+    <UModal
+      v-model="isChartOpen"
+      fullscreen
+      :ui="{
+        container: 'flex min-h-full items-center justify-center text-center',
+        fullscreen: 'w-screen h-[100dvh] max-w-none rounded-none',
+      }"
+    >
+      <UCard
+        class="chart-modal-card"
+        :ui="{
+          base: 'flex h-full flex-col',
+          body: { base: 'flex min-h-0 flex-1 flex-col' },
+        }"
+      >
         <template #header>
           <div class="chart-modal-header">
             <strong>{{ chartMonth?.month }} · {{ $t('_billing.consumptionChart') }}</strong>
@@ -384,16 +397,58 @@
           </div>
         </template>
         <div v-if="chartMonth" class="consumption-chart-scroll">
-          <p class="chart-estimate-key">
-            <span class="chart-estimate-swatch" />
-            {{ $t('_billing.chartEstimatedDelta') }}
-          </p>
-          <apexchart
-            type="line"
-            :height="420"
-            :options="chartOptions"
-            :series="chartSeries"
-          />
+          <div class="chart-toolbar">
+            <p class="chart-estimate-key">
+              <span class="chart-estimate-swatch" />
+              {{ $t(chartMode === 'delta' ? '_billing.chartEstimatedDelta' : '_billing.chartEstimatedCumulative') }}
+            </p>
+            <div
+              class="chart-mode-toggle"
+              role="group"
+              :aria-label="$t('_billing.chartModeLabel')"
+            >
+              <UButton
+                :label="$t('_billing.chartDeltaMode')"
+                :variant="chartMode === 'delta' ? 'solid' : 'soft'"
+                @click="chartMode = 'delta'"
+              />
+              <UButton
+                :label="$t('_billing.chartCumulativeMode')"
+                :variant="chartMode === 'cumulative' ? 'solid' : 'soft'"
+                @click="chartMode = 'cumulative'"
+              />
+            </div>
+          </div>
+          <div class="chart-month-navigation">
+            <div class="chart-month-navigation-side">
+              <UButton
+                v-if="previousChartMonth"
+                icon="i-heroicons-chevron-left"
+                color="gray"
+                variant="ghost"
+                :aria-label="$t('_billing.previousChartMonth')"
+                @click="openMeterChart(previousChartMonth)"
+              />
+            </div>
+            <MeterConsumptionChart
+              :rows="chartMonth.exportRows"
+              :meters="chartMeters"
+              :mode="chartMode"
+              :price-label="$t('_billing.chartSpotPrice')"
+              :consumption-axis-label="$t(chartMode === 'delta' ? '_billing.chartConsumptionAxis' : '_billing.chartCumulativeAxis')"
+              :price-axis-label="$t('_billing.chartPriceAxis')"
+            />
+            <div class="chart-month-navigation-side">
+              <UButton
+                v-if="nextChartMonth"
+                icon="i-heroicons-chevron-right"
+                color="gray"
+                variant="ghost"
+                :aria-label="$t('_billing.nextChartMonth')"
+                @click="openMeterChart(nextChartMonth)"
+              />
+            </div>
+          </div>
         </div>
       </UCard>
     </UModal>
@@ -611,6 +666,7 @@ export default {
       calibrationMeasurements: {},
       isChartOpen: false,
       chartMonthId: null,
+      chartMode: 'delta',
     }
   },
   mounted() {
@@ -656,94 +712,26 @@ export default {
     chartMonth() {
       return this.months.find(month => month.id === this.chartMonthId) || null
     },
-    chartSeries() {
-      if (!this.chartMonth) return []
-      const rows = this.chartMonth.exportRows
-      const meterSeries = this.meterOptions.map(meter => ({
-        name: this.$t('_billing.counterLabel', {
+    previousChartMonth() {
+      if (!this.chartMonth) return null
+      return this.months
+        .filter(month => month.exportRows.length && month.month < this.chartMonth.month)
+        .sort((first, second) => second.month.localeCompare(first.month))[0] || null
+    },
+    nextChartMonth() {
+      if (!this.chartMonth) return null
+      return this.months
+        .filter(month => month.exportRows.length && month.month > this.chartMonth.month)
+        .sort((first, second) => first.month.localeCompare(second.month))[0] || null
+    },
+    chartMeters() {
+      return this.meterOptions.map(meter => ({
+        id: meter.id,
+        label: this.$t('_billing.counterLabel', {
           number: meter.counter,
           meter: this.meterLabel(meter.id),
         }),
-        type: 'column',
-        data: rows.map(row => ({
-          x: Date.parse(row.timestamp),
-          y: Number(row.meters[meter.id]?.delta) || 0,
-          ...(row.meters[meter.id]?.isEstimated
-            ? { fillColor: '#9ca3af' }
-            : {}),
-        })),
       }))
-      return [
-        ...meterSeries,
-        {
-          name: this.$t('_billing.chartSpotPrice'),
-          type: 'line',
-          data: rows.map(row => ({
-            x: Date.parse(row.timestamp),
-            y: Number(row.spotPrice) || 0,
-          })),
-        },
-      ]
-    },
-    chartOptions() {
-      const meterSeriesNames = this.meterOptions.map(meter => this.$t('_billing.counterLabel', {
-        number: meter.counter,
-        meter: this.meterLabel(meter.id),
-      }))
-      return {
-        chart: {
-          type: 'line',
-          height: 420,
-          animations: { enabled: false },
-          toolbar: { show: true },
-        },
-        colors: [
-          '#2563eb',
-          '#16a34a',
-          '#ca8a04',
-          '#9333ea',
-          '#0891b2',
-          '#ea580c',
-          '#dc2626',
-        ],
-        dataLabels: { enabled: false },
-        stroke: {
-          curve: 'stepline',
-          width: [
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            2,
-          ],
-        },
-        plotOptions: { bar: { columnWidth: '75%' } },
-        xaxis: {
-          type: 'datetime',
-          tickAmount: 8,
-          labels: { datetimeUTC: false },
-        },
-        yaxis: [
-          {
-            seriesName: meterSeriesNames,
-            title: { text: this.$t('_billing.chartConsumptionAxis') },
-            labels: { formatter: value => Number(value).toFixed(2) },
-          },
-          {
-            seriesName: this.$t('_billing.chartSpotPrice'),
-            opposite: true,
-            title: { text: this.$t('_billing.chartPriceAxis') },
-            labels: { formatter: value => Number(value).toFixed(2) },
-          },
-        ],
-        tooltip: {
-          shared: true,
-          x: { format: 'dd MMM HH:mm' },
-        },
-        legend: { position: 'top' },
-      }
     },
     grandTotal() {
       return this.totalFor('sales') + this.totalFor('transfer') + this.totalFor('tax')
@@ -1492,9 +1480,18 @@ input.user-input { border: 2px solid #22a06b; box-shadow: 0 0 0 1px rgb(34 160 1
 .meter-breakdown h2 { font-size: .95rem; margin-bottom: .75rem; }
 .meter-breakdown-heading h2 { margin-bottom: 0; }
 .consumption-chart-scroll { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.chart-month-navigation { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem; align-items: center; gap: .35rem; }
+.chart-month-navigation-side { display: flex; justify-content: center; }
+.chart-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.chart-mode-toggle { display: flex; flex-wrap: wrap; gap: .35rem; }
 .chart-estimate-key { display: flex; align-items: center; gap: .4rem; margin-bottom: .5rem; color: #6b7280; font-size: .8rem; }
 .chart-estimate-swatch { display: inline-block; width: .8rem; height: .8rem; background: #9ca3af; border-radius: .15rem; }
-.chart-modal-card { width: min(94vw, 1100px); }
+.chart-modal-card { width: 100%; height: 100%; max-height: 100dvh; overflow: hidden; border-radius: 0; }
+.chart-modal-card :deep(> div:last-child) { flex: 1; min-height: 0; }
+.chart-modal-card :deep(> div:last-child > div) { display: flex; height: 100%; min-height: 0; flex-direction: column; }
+.chart-modal-card :deep(> div:last-child > div > div:last-child) { flex: 1; min-height: 0; }
+.consumption-chart-scroll { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; }
+.chart-month-navigation { min-height: 0; flex: 1; }
 .resident-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
 .resident-card { background: white; border: 1px solid #dbe3ea; border-radius: .45rem; padding: .75rem; min-width: 0; }
 .resident-card-header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }

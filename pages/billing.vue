@@ -177,6 +177,54 @@
       </div>
     </section>
 
+    <section
+      v-if="isPublicPage && (monthsWithOpeningReadings.length || meterOptions.length)"
+      class="print-only print-recalculation-data"
+    >
+      <div v-if="monthsWithOpeningReadings.length">
+        <h2>{{ $t('_billing.openingReadingsTitle') }}</h2>
+        <div
+          v-for="month in monthsWithOpeningReadings"
+          :key="`print-opening-${month.id}`"
+          class="print-opening-month"
+        >
+          <h3>{{ month.month }}</h3>
+          <div class="print-summary-grid">
+            <template
+              v-for="meter in meterOptions"
+              :key="meter.id"
+            >
+              <div
+                v-if="hasOpeningReading(month, meter.id)"
+                class="print-summary-value"
+              >
+                <span>{{ $t('_billing.counterLabel', { number: meter.counter, meter: meterLabel(meter.id) }) }}</span>
+                <strong>
+                  {{ month.openingCounters[meter.id].value }}{{ month.openingCounters[meter.id].isTrueReading ? ' kWh' : '' }}
+                </strong>
+                <small>
+                  {{ $t(month.openingCounters[meter.id].isTrueReading ? '_billing.trueMeterReading' : '_billing.rawCounterReading') }}
+                </small>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+      <div>
+        <h2>{{ $t('_billing.calculatedOffset') }}</h2>
+        <div class="print-summary-grid">
+          <div
+            v-for="meter in meterOptions"
+            :key="`print-offset-${meter.id}`"
+            class="print-summary-value"
+          >
+            <span>{{ $t('_billing.counterLabel', { number: meter.counter, meter: meterLabel(meter.id) }) }}</span>
+            <strong>{{ meterOffsets[meter.id] }} {{ $t('_billing.pulses') }}</strong>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <details
       v-if="isPublicPage && csvData"
       class="meter-config no-print"
@@ -205,13 +253,13 @@
             <input
               v-model.number="meterOffsets[meter.id]"
               type="number"
-              step="0.01"
+              step="1"
               :aria-label="$t('_billing.meterOffsetLabel', {
                 number: meter.counter,
                 meter: meterLabel(meter.id),
               })"
             >
-            kWh
+            {{ $t('_billing.pulses') }}
           </span>
         </label>
       </div>
@@ -366,6 +414,24 @@
             }) }}
           </small>
         </div>
+        <div
+          v-if="isPublicPage && month.exportRows.length"
+          class="print-only print-month-chart"
+        >
+          <h3>{{ $t('_billing.consumptionChart') }}</h3>
+          <p class="chart-estimate-key">
+            <span class="chart-estimate-swatch" />
+            {{ $t('_billing.chartEstimatedDelta') }}
+          </p>
+          <MeterConsumptionChart
+            :rows="month.exportRows"
+            :meters="chartMeters"
+            mode="delta"
+            :price-label="$t('_billing.chartSpotPrice')"
+            :consumption-axis-label="$t('_billing.chartConsumptionAxis')"
+            :price-axis-label="$t('_billing.chartPriceAxis')"
+          />
+        </div>
       </section>
     </template>
 
@@ -517,6 +583,8 @@ import { mapState } from 'pinia'
 import { fetchMeasurements } from '~/stores/measurements'
 
 const quarterHour = 15 * 60 * 1000
+const pulsesPerKwh = 1000
+const calibrationLookback = 5 * 60 * 1000
 const meterIds = ['resident-1a', 'resident-1b', 'resident-2a', 'resident-2b', 'resident-3a', 'resident-3b']
 const counterByMeter = {
   'resident-1a': 1,
@@ -564,6 +632,14 @@ const meterCalibrationHistory = [
   },
 ]
 const activeMeterCalibration = meterCalibrationHistory[meterCalibrationHistory.length - 1]
+const fallbackMeterOffsets = {
+  'resident-1a': 2175116,
+  'resident-1b': 8475516,
+  'resident-2a': 429849,
+  'resident-2b': 10921210,
+  'resident-3a': 2160604,
+  'resident-3b': 3613352,
+}
 const createOpeningCounters = () => meterIds.reduce((counters, id) => {
   counters[id] = { value: '', isTrueReading: true }
   return counters
@@ -661,7 +737,7 @@ export default {
       csvData: null,
       csvStatus: '',
       csvError: '',
-      meterOffsets: { ...activeMeterCalibration.referenceReadings },
+      meterOffsets: { ...fallbackMeterOffsets },
       meterReferenceReadings: { ...activeMeterCalibration.referenceReadings },
       calibrationMeasurements: {},
       isChartOpen: false,
@@ -691,6 +767,9 @@ export default {
     monthsNeedingOpeningReadings() {
       if (!this.csvData) return []
       return this.months.filter(month => !this.csvData.meterMonths.includes(month.month))
+    },
+    monthsWithOpeningReadings() {
+      return this.months.filter(month => meterIds.some(id => this.hasOpeningReading(month, id)))
     },
     nextMonthToAdd() {
       if (!this.isPublicPage || !this.csvData) return null
@@ -748,6 +827,10 @@ export default {
     },
   },
   methods: {
+    hasOpeningReading(month, meterId) {
+      const value = month.openingCounters[meterId].value
+      return value !== '' && value !== null
+    },
     parseCsvLine(line) {
       const fields = []
       let field = ''
@@ -878,13 +961,12 @@ export default {
         ]))
         const calibrationMeasurements = Object.fromEntries(meterIds.map((id) => {
           const readings = sortedReadings[id]
-          const referenceReading = readings.reduce((closest, reading) => (
-            !closest ||
-            Math.abs(reading.timestamp - activeMeterCalibration.timestamp) <
-              Math.abs(closest.timestamp - activeMeterCalibration.timestamp)
-              ? reading
-              : closest
-          ), null)
+          const referenceReading = readings
+            .filter(reading => (
+              reading.timestamp <= activeMeterCalibration.timestamp &&
+              activeMeterCalibration.timestamp - reading.timestamp <= calibrationLookback
+            ))
+            .at(-1) || null
           return [
             id,
             referenceReading || null,
@@ -893,8 +975,10 @@ export default {
         const meterOffsets = Object.fromEntries(meterIds.map(id => [
           id,
           calibrationMeasurements[id]
-            ? Number(this.meterReferenceReadings[id]) - calibrationMeasurements[id].total_kwh
-            : Number(this.meterReferenceReadings[id]),
+            ? Math.round((
+              Number(this.meterReferenceReadings[id]) - calibrationMeasurements[id].total_kwh
+            ) * pulsesPerKwh)
+            : fallbackMeterOffsets[id],
         ]))
         const firstMonth = new Date(firstMeterTimestamp)
         const lastMonth = new Date(lastMeterTimestamp)
@@ -936,11 +1020,11 @@ export default {
         if (openingReading.value === '' || openingReading.value === null) return null
         return openingReading.isTrueReading
           ? Number(openingReading.value)
-          : Number(openingReading.value) / 1000 + meterOffset
+          : Number(openingReading.value) / pulsesPerKwh + meterOffset
       }
       for (const id of meterIds) {
         const readings = this.csvData.readingsByMeter[id]
-        const meterOffset = Number(this.meterOffsets[id])
+        const meterOffset = Number(this.meterOffsets[id]) / pulsesPerKwh
         const openingReading = month.openingCounters[id]
         const manualValue = getOpeningValue(openingReading, meterOffset)
         let startingValue = manualValue
@@ -1179,7 +1263,9 @@ export default {
           return value !== '' && value !== null && (!Number.isFinite(Number(value)) || Number(value) < 0)
         }))
         const hasInvalidOffset = meterIds.some(id => (
-          this.meterOffsets[id] === '' || !Number.isFinite(Number(this.meterOffsets[id]))
+          this.meterOffsets[id] === '' ||
+          this.meterOffsets[id] === null ||
+          !Number.isInteger(Number(this.meterOffsets[id]))
         ))
         const hasInvalidPriceMargin = this.months.some(month => (
           month.spotPriceMargin === '' ||
@@ -1527,6 +1613,7 @@ input.user-input { border: 2px solid #22a06b; box-shadow: 0 0 0 1px rgb(34 160 1
 .totals { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; font-size: .85rem; }
 .grand-total { color: #111827; }
 .empty-state { padding: 2rem 0; color: #6b7280; }
+.print-only { display: none; }
 @media (max-width: 700px) {
   .month-heading { grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
   .month-picker, .date-range, .price-margin { grid-column: 1 / -1; }
@@ -1547,8 +1634,23 @@ input.user-input { border: 2px solid #22a06b; box-shadow: 0 0 0 1px rgb(34 160 1
   :global(.layout-container) { min-height: 0; height: auto; }
   :global(.navigation), :global(.user-indicator), :global(.build-date), .no-print { display: none !important; }
   :global(.page-content) { display: block !important; height: auto !important; padding: 0 !important; }
+  .print-only { display: block !important; }
   .billing-card { width: 100%; max-height: none; overflow: visible; box-shadow: none; border: 0; font-size: .75rem; }
   .billing-header { margin-bottom: .5rem; }
+  .print-recalculation-data { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin-bottom: .75rem; }
+  .print-recalculation-data h2 { font-size: .85rem; margin-bottom: .3rem; }
+  .print-opening-month + .print-opening-month { margin-top: .35rem; }
+  .print-opening-month h3 { font-size: .75rem; }
+  .print-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem .5rem; }
+  .print-summary-value { display: flex; flex-direction: column; min-width: 0; }
+  .print-summary-value small { color: #6b7280; }
+  .print-recalculation-data, .print-opening-month { break-inside: avoid; }
+  .print-month-chart { margin-top: .5rem; break-inside: avoid; }
+  .print-month-chart h3 { margin-bottom: .2rem; font-size: .8rem; }
+  .print-month-chart .chart-estimate-key { margin-bottom: .2rem; }
+  .print-month-chart :deep(.meter-chart) { height: 260px; min-height: 260px; }
+  .print-month-chart :deep(.meter-chart-legend) { gap: .25rem .6rem; padding: .25rem .25rem 0; font-size: .65rem; }
+  .print-month-chart :deep(.meter-chart-canvas) { height: 190px !important; min-height: 190px !important; flex: 0 0 190px; }
   .month-controls { margin-bottom: .5rem; padding-bottom: .25rem; }
   .month-heading { gap: .5rem; padding: 0; }
   .date-range { gap: .5rem; }

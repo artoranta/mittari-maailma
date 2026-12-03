@@ -11,7 +11,7 @@
       >
         <span
           class="meter-chart-legend-swatch"
-          :style="{ backgroundColor: colors[index] }"
+          :style="{ backgroundColor: colors[index], borderColor: colors[index] }"
         />
         {{ meter.label }}
       </span>
@@ -95,6 +95,7 @@ const canvas = ref(null)
 const tooltip = ref(null)
 let resizeObserver
 let plot = null
+let printMedia
 
 const formatNumber = (value) => Number(value || 0).toLocaleString('fi-FI', {
   minimumFractionDigits: 2,
@@ -367,6 +368,10 @@ const showTooltip = (event) => {
 onMounted(() => {
   draw()
   window.addEventListener('resize', draw)
+  window.addEventListener('beforeprint', draw)
+  window.addEventListener('afterprint', draw)
+  printMedia = window.matchMedia('print')
+  printMedia.addEventListener('change', draw)
   resizeObserver = new ResizeObserver(draw)
   resizeObserver.observe(container.value)
 })
@@ -386,6 +391,9 @@ watch(
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   window.removeEventListener('resize', draw)
+  window.removeEventListener('beforeprint', draw)
+  window.removeEventListener('afterprint', draw)
+  printMedia?.removeEventListener('change', draw)
 })
 </script>
 
@@ -393,8 +401,8 @@ onBeforeUnmount(() => {
 .meter-chart { position: relative; display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; flex-direction: column; }
 .meter-chart-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem 1rem; padding: .5rem 1rem 0; color: #374151; font-size: .75rem; }
 .meter-chart-legend-item { display: inline-flex; align-items: center; gap: .3rem; }
-.meter-chart-legend-swatch, .meter-chart-price-swatch { display: inline-block; flex: 0 0 .75rem; width: .75rem; height: .75rem; border-radius: 50%; }
-.meter-chart-price-swatch { background: #dc2626; }
+.meter-chart-legend-swatch, .meter-chart-price-swatch { box-sizing: border-box; display: inline-block; flex: 0 0 .75rem; width: .75rem; height: .75rem; border: 1px solid transparent; border-radius: 50%; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.meter-chart-price-swatch { border-color: #dc2626; background: #dc2626; }
 .meter-chart-canvas { display: block; width: 100%; height: 0; min-height: 0; flex: 1 1 0; }
 .meter-chart-tooltip { position: absolute; z-index: 1; display: grid; gap: .3rem; width: max-content; max-width: min(280px, calc(100% - 1rem)); padding: .6rem .75rem; border: 1px solid #d1d5db; border-radius: .4rem; background: rgb(255 255 255 / 96%); box-shadow: 0 2px 8px rgb(0 0 0 / 12%); color: #374151; font-size: .75rem; pointer-events: none; }
 .meter-chart-tooltip strong { padding-bottom: .2rem; }
